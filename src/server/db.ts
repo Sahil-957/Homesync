@@ -1,14 +1,19 @@
 import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { attachDatabasePool } from "@vercel/functions";
+import { Pool } from "pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { env } from "@/server/env";
 
 function createClient() {
-  const adapter = new PrismaPg({
+  const pool = new Pool({
     connectionString: env.DATABASE_URL,
     max: env.VERCEL ? 5 : 10,
     connectionTimeoutMillis: 10_000,
   });
+  // Vercel pauses idle instances. This closes idle connections first, so none is stale on resume.
+  if (env.VERCEL) attachDatabasePool(pool);
+  const adapter = new PrismaPg(pool, { disposeExternalPool: true });
   return new PrismaClient({ adapter, log: env.NODE_ENV === "development" ? ["warn", "error"] : ["error"] });
 }
 

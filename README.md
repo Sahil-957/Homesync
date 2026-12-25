@@ -88,7 +88,7 @@ Without this, everything else works, but files cannot be uploaded on Vercel beca
 4. Deploy. The `vercel-build` script applies database migrations, then builds.
 5. Open the site **straight away** and create your account, because the first person to sign up needs no invitation. Then invite the other person from **Settings**.
 
-[vercel.json](vercel.json) runs the daily job at 7:00 am India time. It creates recurring bills and reminders. If it is ever missed, the first visit of the day does the same work.
+[vercel.json](vercel.json) runs the app in Singapore, next to the database. If your database is somewhere else, change `regions` to match, or every page will be slow. It also runs the daily job between 6:30 and 7:30 am India time. It creates recurring bills and reminders. If it is ever missed, the first visit of the day does the same work.
 
 ### 4. Check it
 
