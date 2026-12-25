@@ -1,0 +1,1166 @@
+// HomeSync data model.
+//
+// Conventions
+//  - Every household-owned table carries `householdId`; all reads and writes are scoped by it.
+//  - Money is Decimal(12,2). Stock quantities are Decimal(12,3).
+//  - Calendar dates (no time of day) use @db.Date and are interpreted in Asia/Kolkata.
+//  - Financial records are voided (`voidedAt`), never deleted.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum HouseholdRole {
+  ADMIN
+  MEMBER
+}
+
+enum CategoryKind {
+  EXPENSE
+  INVENTORY
+}
+
+enum Unit {
+  KG
+  G
+  L
+  ML
+  PCS
+  DOZEN
+  PACK
+  BOTTLE
+  BOX
+  ROLL
+}
+
+enum PaymentMethod {
+  UPI
+  CASH
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+enum MovementType {
+  OPENING
+  PURCHASE
+  PURCHASE_CORRECTION
+  ADDITION
+  CONSUMPTION
+  MEAL_CONSUMPTION
+  WASTAGE
+  RETURN
+  ADJUSTMENT
+}
+
+enum ExpenseScope {
+  SHARED
+  INDIVIDUAL
+}
+
+enum SplitType {
+  EQUAL
+  PERCENTAGE
+  CUSTOM
+}
+
+enum ExpenseSource {
+  MANUAL
+  PURCHASE
+  BILL
+  SALARY
+  MAINTENANCE
+}
+
+enum BillType {
+  RENT
+  ELECTRICITY
+  WATER
+  INTERNET
+  GAS
+  SUBSCRIPTION
+  OTHER
+}
+
+enum BillFrequency {
+  WEEKLY
+  MONTHLY
+  BIMONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+enum BillStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum DepositDirection {
+  PAID
+  REFUNDED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+  HOLIDAY
+}
+
+enum PaymentCycle {
+  MONTHLY
+}
+
+enum DeductionMode {
+  NONE
+  PER_DAY
+}
+
+enum PerDayBasis {
+  CALENDAR_DAYS
+  WORKING_DAYS
+  FIXED_30
+  FIXED_26
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACKS
+}
+
+enum ShoppingListStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum ShoppingItemSource {
+  MANUAL
+  LOW_STOCK
+  MEAL_PLAN
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum MaintenanceCategory {
+  PLUMBING
+  ELECTRICAL
+  APPLIANCE
+  CARPENTRY
+  PAINTING
+  CLEANING
+  PEST_CONTROL
+  OTHER
+}
+
+enum DocumentCategory {
+  RENT_AGREEMENT
+  ELECTRICITY_BILL
+  WATER_BILL
+  INTERNET_BILL
+  GROCERY_RECEIPT
+  SALARY_RECORD
+  APPLIANCE_WARRANTY
+  MAINTENANCE_RECEIPT
+  OTHER
+}
+
+enum NotificationType {
+  BILL_UPCOMING
+  BILL_OVERDUE
+  LOW_STOCK
+  EXPIRING
+  SALARY_DUE
+  WARRANTY_EXPIRY
+  MAINTENANCE_DUE
+  SETTLEMENT
+  BUDGET
+  GENERAL
+}
+
+// ───────────────────────────── Authentication (Better Auth) ─────────────────────────────
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions    Session[]
+  accounts    Account[]
+  memberships HouseholdMember[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @db.Uuid
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model RateLimit {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rate_limit")
+}
+
+// ───────────────────────────── Core ─────────────────────────────
+
+model Household {
+  id                String    @id @default(uuid()) @db.Uuid
+  name              String
+  address           String?
+  currency          String    @default("INR")
+  timezone          String    @default("Asia/Kolkata")
+  billReminderDays  Int       @default(5)
+  expiryAlertDays   Int       @default(7)
+  warrantyAlertDays Int       @default(30)
+  automationRanOn   DateTime? @db.Date
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  members             HouseholdMember[]
+  invites             HouseholdInvite[]
+  categories          Category[]
+  activity            ActivityLog[]
+  locations           InventoryLocation[]
+  items               InventoryItem[]
+  stocks              InventoryStock[]
+  movements           InventoryMovement[]
+  purchases           GroceryPurchase[]
+  prices              ItemPriceHistory[]
+  expenses            Expense[]
+  settlements         Settlement[]
+  budgets             Budget[]
+  recurringBills      RecurringBill[]
+  billPayments        BillPayment[]
+  readings            UtilityReading[]
+  rentRecords         RentRecord[]
+  deposits            Deposit[]
+  staff               HouseholdStaff[]
+  attendance          StaffAttendance[]
+  salaryPeriods       StaffSalaryPeriod[]
+  staffPayments       StaffPayment[]
+  mealPlans           MealPlan[]
+  shoppingLists       ShoppingList[]
+  maintenanceTasks    MaintenanceTask[]
+  maintenanceExpenses MaintenanceExpense[]
+  assets              Asset[]
+  documents           Document[]
+  notifications       Notification[]
+}
+
+model HouseholdMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  householdId String        @db.Uuid
+  userId      String        @db.Uuid
+  displayName String
+  role        HouseholdRole @default(ADMIN)
+  active      Boolean       @default(true)
+  joinedAt    DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  household           Household            @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  invitesCreated      HouseholdInvite[]
+  activity            ActivityLog[]
+  movements           InventoryMovement[]
+  purchases           GroceryPurchase[]
+  expensesPaid        Expense[]            @relation("ExpensePaidBy")
+  expensesCreated     Expense[]            @relation("ExpenseCreatedBy")
+  splits              ExpenseSplit[]
+  settlementsSent     Settlement[]         @relation("SettlementFrom")
+  settlementsReceived Settlement[]         @relation("SettlementTo")
+  settlementsCreated  Settlement[]         @relation("SettlementCreatedBy")
+  billsPaid           BillPayment[]
+  deposits            Deposit[]
+  attendanceMarked    StaffAttendance[]
+  staffPayments       StaffPayment[]
+  maintenanceAssigned MaintenanceTask[]    @relation("TaskAssignee")
+  maintenanceCreated  MaintenanceTask[]    @relation("TaskCreator")
+  maintenancePaid     MaintenanceExpense[]
+  documentVersions    DocumentVersion[]
+  notifications       Notification[]
+  pushSubscriptions   PushSubscription[]
+
+  @@unique([householdId, userId])
+  @@index([userId])
+}
+
+model HouseholdInvite {
+  id          String        @id @default(uuid()) @db.Uuid
+  householdId String        @db.Uuid
+  tokenHash   String        @unique
+  role        HouseholdRole @default(ADMIN)
+  createdById String        @db.Uuid
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdBy HouseholdMember @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
+
+model Category {
+  id          String       @id @default(uuid()) @db.Uuid
+  householdId String       @db.Uuid
+  kind        CategoryKind
+  name        String
+  /// Stable key for built-in categories so linked records can find them after renames.
+  systemKey   String?
+  /// Inventory only: groups cleaning and bathroom items under "Supplies".
+  isSupply    Boolean      @default(false)
+  sortOrder   Int          @default(0)
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  household      Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  items          InventoryItem[]
+  expenses       Expense[]
+  budgets        Budget[]
+  recurringBills RecurringBill[]
+
+  @@unique([householdId, kind, name])
+  @@unique([householdId, kind, systemKey])
+}
+
+/// Append-only audit trail (enforced by a database trigger).
+model ActivityLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  memberId    String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?  @db.Uuid
+  summary     String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  household Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  member    HouseholdMember? @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, createdAt(sort: Desc)])
+  @@index([householdId, entityType, entityId])
+}
+
+// ───────────────────────────── Inventory ─────────────────────────────
+
+model InventoryLocation {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  items     InventoryItem[]
+
+  @@unique([householdId, name])
+}
+
+model InventoryItem {
+  id               String    @id @default(uuid()) @db.Uuid
+  householdId      String    @db.Uuid
+  categoryId       String    @db.Uuid
+  locationId       String?   @db.Uuid
+  name             String
+  description      String?
+  unit             Unit
+  minStock         Decimal   @default(0) @db.Decimal(12, 3)
+  reorderQuantity  Decimal?  @db.Decimal(12, 3)
+  preferredBrand   String?
+  lastPrice        Decimal?  @db.Decimal(12, 2)
+  lastPurchaseDate DateTime? @db.Date
+  expiryDate       DateTime? @db.Date
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  household       Household             @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  category        Category              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  location        InventoryLocation?    @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  stock           InventoryStock?
+  movements       InventoryMovement[]
+  purchaseItems   GroceryPurchaseItem[]
+  prices          ItemPriceHistory[]
+  mealIngredients MealIngredient[]
+  shoppingItems   ShoppingListItem[]
+
+  @@unique([householdId, name])
+  @@index([householdId, active])
+  @@index([categoryId])
+}
+
+/// Current balance. Only the inventory ledger writes to it, under a row lock,
+/// in the same transaction as the InventoryMovement that explains the change.
+model InventoryStock {
+  itemId      String   @id @db.Uuid
+  householdId String   @db.Uuid
+  quantity    Decimal  @default(0) @db.Decimal(12, 3)
+  updatedAt   DateTime @updatedAt
+
+  item      InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  household Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
+
+/// Append-only stock ledger (enforced by a database trigger).
+model InventoryMovement {
+  id                 String       @id @default(uuid()) @db.Uuid
+  householdId        String       @db.Uuid
+  itemId             String       @db.Uuid
+  type               MovementType
+  quantityDelta      Decimal      @db.Decimal(12, 3)
+  balanceAfter       Decimal      @db.Decimal(12, 3)
+  negativeAuthorized Boolean      @default(false)
+  reason             String?
+  purchaseId         String?      @db.Uuid
+  mealPlanId         String?      @db.Uuid
+  createdById        String?      @db.Uuid
+  createdAt          DateTime     @default(now())
+
+  household Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  item      InventoryItem    @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  purchase  GroceryPurchase? @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  createdBy HouseholdMember? @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([householdId, createdAt(sort: Desc)])
+  @@index([itemId, createdAt(sort: Desc)])
+  @@index([purchaseId])
+  @@index([mealPlanId])
+}
+
+// ───────────────────────────── Purchases ─────────────────────────────
+
+model GroceryPurchase {
+  id             String        @id @default(uuid()) @db.Uuid
+  householdId    String        @db.Uuid
+  storeName      String
+  purchaseDate   DateTime      @db.Date
+  purchasedById  String        @db.Uuid
+  paymentMethod  PaymentMethod
+  itemsTotal     Decimal       @db.Decimal(12, 2)
+  discount       Decimal       @default(0) @db.Decimal(12, 2)
+  extraCharges   Decimal       @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal       @db.Decimal(12, 2)
+  notes          String?
+  expenseId      String        @unique @db.Uuid
+  idempotencyKey String?
+  voidedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  household     Household             @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  purchasedBy   HouseholdMember       @relation(fields: [purchasedById], references: [id], onDelete: Restrict)
+  expense       Expense               @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  items         GroceryPurchaseItem[]
+  prices        ItemPriceHistory[]
+  movements     InventoryMovement[]
+  shoppingItems ShoppingListItem[]
+
+  @@unique([householdId, idempotencyKey])
+  @@index([householdId, purchaseDate(sort: Desc)])
+  @@index([householdId, storeName])
+}
+
+model GroceryPurchaseItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  purchaseId    String  @db.Uuid
+  itemId        String  @db.Uuid
+  productName   String
+  brand         String?
+  quantity      Decimal @db.Decimal(12, 3)
+  unit          Unit
+  unitPrice     Decimal @db.Decimal(12, 2)
+  totalPrice    Decimal @db.Decimal(12, 2)
+  /// Quantity converted into the inventory item's own unit.
+  stockQuantity Decimal @db.Decimal(12, 3)
+  sortOrder     Int     @default(0)
+
+  purchase GroceryPurchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  item     InventoryItem     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  price    ItemPriceHistory?
+
+  @@index([purchaseId])
+  @@index([itemId])
+}
+
+model ItemPriceHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  householdId    String   @db.Uuid
+  itemId         String   @db.Uuid
+  purchaseId     String   @db.Uuid
+  purchaseItemId String   @unique @db.Uuid
+  storeName      String
+  /// Price per one of the item's own unit, so 500 g and 2 kg packs compare fairly.
+  unitPrice      Decimal  @db.Decimal(14, 4)
+  purchasedOn    DateTime @db.Date
+  createdAt      DateTime @default(now())
+
+  household    Household           @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  item         InventoryItem       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  purchase     GroceryPurchase     @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchaseItem GroceryPurchaseItem @relation(fields: [purchaseItemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId, purchasedOn])
+  @@index([householdId, purchasedOn])
+}
+
+// ───────────────────────────── Expenses ─────────────────────────────
+
+model Expense {
+  id             String        @id @default(uuid()) @db.Uuid
+  householdId    String        @db.Uuid
+  title          String
+  amount         Decimal       @db.Decimal(12, 2)
+  categoryId     String        @db.Uuid
+  expenseDate    DateTime      @db.Date
+  paidById       String        @db.Uuid
+  paymentMethod  PaymentMethod
+  description    String?
+  scope          ExpenseScope  @default(SHARED)
+  splitType      SplitType     @default(EQUAL)
+  source         ExpenseSource @default(MANUAL)
+  createdById    String        @db.Uuid
+  idempotencyKey String?
+  voidedAt       DateTime?
+  voidReason     String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  household          Household           @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  paidBy             HouseholdMember     @relation("ExpensePaidBy", fields: [paidById], references: [id], onDelete: Restrict)
+  createdBy          HouseholdMember     @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  splits             ExpenseSplit[]
+  attachments        ExpenseAttachment[]
+  purchase           GroceryPurchase?
+  billPayment        BillPayment?
+  staffPayment       StaffPayment?
+  maintenanceExpense MaintenanceExpense?
+
+  @@unique([householdId, idempotencyKey])
+  @@index([householdId, expenseDate(sort: Desc)])
+  @@index([householdId, categoryId, expenseDate])
+  @@index([paidById])
+}
+
+model ExpenseSplit {
+  id         String   @id @default(uuid()) @db.Uuid
+  expenseId  String   @db.Uuid
+  memberId   String   @db.Uuid
+  amount     Decimal  @db.Decimal(12, 2)
+  percentage Decimal? @db.Decimal(5, 2)
+
+  expense Expense         @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  member  HouseholdMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([expenseId, memberId])
+  @@index([memberId])
+}
+
+model ExpenseAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  expenseId  String   @db.Uuid
+  documentId String   @unique @db.Uuid
+  createdAt  DateTime @default(now())
+
+  expense  Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId])
+}
+
+/// Money moving between members. Never an expense.
+model Settlement {
+  id             String        @id @default(uuid()) @db.Uuid
+  householdId    String        @db.Uuid
+  fromMemberId   String        @db.Uuid
+  toMemberId     String        @db.Uuid
+  amount         Decimal       @db.Decimal(12, 2)
+  settledOn      DateTime      @db.Date
+  paymentMethod  PaymentMethod
+  reference      String?
+  notes          String?
+  createdById    String        @db.Uuid
+  idempotencyKey String?
+  voidedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  household  Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  fromMember HouseholdMember @relation("SettlementFrom", fields: [fromMemberId], references: [id], onDelete: Restrict)
+  toMember   HouseholdMember @relation("SettlementTo", fields: [toMemberId], references: [id], onDelete: Restrict)
+  createdBy  HouseholdMember @relation("SettlementCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, idempotencyKey])
+  @@index([householdId, settledOn(sort: Desc)])
+}
+
+/// A budget applies from `month` onwards until a later row replaces it.
+/// A null category is the overall household budget.
+model Budget {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  categoryId  String?  @db.Uuid
+  month       DateTime @db.Date
+  amount      Decimal  @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  // The migration makes this NULLS NOT DISTINCT so there is one overall budget per month.
+  @@unique([householdId, categoryId, month])
+}
+
+// ───────────────────────────── Bills, rent and utilities ─────────────────────────────
+
+model RecurringBill {
+  id              String        @id @default(uuid()) @db.Uuid
+  householdId     String        @db.Uuid
+  type            BillType
+  name            String
+  provider        String?
+  accountNumber   String?
+  categoryId      String        @db.Uuid
+  frequency       BillFrequency @default(MONTHLY)
+  estimatedAmount Decimal       @db.Decimal(12, 2)
+  firstDueDate    DateTime      @db.Date
+  endDate         DateTime?     @db.Date
+  active          Boolean       @default(true)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  household  Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  category   Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  bills      BillPayment[]
+  rentRecord RentRecord?
+
+  @@index([householdId, active])
+}
+
+/// One bill instance, generated from a schedule or added by hand.
+model BillPayment {
+  id              String         @id @default(uuid()) @db.Uuid
+  householdId     String         @db.Uuid
+  recurringBillId String?        @db.Uuid
+  type            BillType
+  title           String
+  /// Occurrence key within the schedule. With recurringBillId it blocks duplicates.
+  periodKey       String?
+  billDate        DateTime?      @db.Date
+  dueDate         DateTime       @db.Date
+  estimatedAmount Decimal?       @db.Decimal(12, 2)
+  amount          Decimal        @db.Decimal(12, 2)
+  /// False while the amount is still the schedule's estimate.
+  amountConfirmed Boolean        @default(false)
+  status          BillStatus     @default(PENDING)
+  paidDate        DateTime?      @db.Date
+  paidById        String?        @db.Uuid
+  paymentMethod   PaymentMethod?
+  reference       String?
+  notes           String?
+  expenseId       String?        @unique @db.Uuid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  household     Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  recurringBill RecurringBill?   @relation(fields: [recurringBillId], references: [id], onDelete: Restrict)
+  paidBy        HouseholdMember? @relation(fields: [paidById], references: [id], onDelete: Restrict)
+  expense       Expense?         @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  reading       UtilityReading?
+  documents     Document[]
+
+  @@unique([recurringBillId, periodKey])
+  @@index([householdId, status, dueDate])
+  @@index([householdId, type, dueDate])
+}
+
+model UtilityReading {
+  id              String   @id @default(uuid()) @db.Uuid
+  householdId     String   @db.Uuid
+  billPaymentId   String   @unique @db.Uuid
+  readingDate     DateTime @db.Date
+  previousReading Decimal  @db.Decimal(12, 2)
+  currentReading  Decimal  @db.Decimal(12, 2)
+  unitsConsumed   Decimal  @db.Decimal(12, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  household   Household   @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  billPayment BillPayment @relation(fields: [billPaymentId], references: [id], onDelete: Cascade)
+
+  @@index([householdId, readingDate])
+}
+
+/// Tenancy terms. Monthly rent itself is generated through the linked schedule.
+model RentRecord {
+  id              String    @id @default(uuid()) @db.Uuid
+  householdId     String    @db.Uuid
+  recurringBillId String    @unique @db.Uuid
+  propertyName    String
+  landlordName    String?
+  landlordContact String?
+  monthlyRent     Decimal   @db.Decimal(12, 2)
+  startDate       DateTime  @db.Date
+  endDate         DateTime? @db.Date
+  notes           String?
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  household     Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  recurringBill RecurringBill @relation(fields: [recurringBillId], references: [id], onDelete: Restrict)
+  deposits      Deposit[]
+  documents     Document[]
+
+  @@index([householdId, active])
+}
+
+/// Security deposit ledger. Refundable, so it is not counted as an expense.
+model Deposit {
+  id           String           @id @default(uuid()) @db.Uuid
+  householdId  String           @db.Uuid
+  rentRecordId String           @db.Uuid
+  memberId     String           @db.Uuid
+  direction    DepositDirection
+  amount       Decimal          @db.Decimal(12, 2)
+  date         DateTime         @db.Date
+  notes        String?
+  voidedAt     DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  household  Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  rentRecord RentRecord      @relation(fields: [rentRecordId], references: [id], onDelete: Restrict)
+  member     HouseholdMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([rentRecordId])
+}
+
+// ───────────────────────────── Maid ─────────────────────────────
+
+model HouseholdStaff {
+  id                String        @id @default(uuid()) @db.Uuid
+  householdId       String        @db.Uuid
+  name              String
+  phone             String?
+  monthlySalary     Decimal       @db.Decimal(12, 2)
+  joiningDate       DateTime      @db.Date
+  leavingDate       DateTime?     @db.Date
+  paymentCycle      PaymentCycle  @default(MONTHLY)
+  /// Salary for a month falls due on this day of the following month.
+  salaryDueDay      Int           @default(1)
+  deductionMode     DeductionMode @default(NONE)
+  perDayBasis       PerDayBasis   @default(CALENDAR_DAYS)
+  /// Days off per month before deductions start.
+  paidLeavesAllowed Int           @default(0)
+  /// Whether days marked LEAVE (not only ABSENT) can be deducted.
+  deductLeaves      Boolean       @default(false)
+  /// ISO weekdays off, 1 = Monday … 7 = Sunday.
+  weeklyOffDays     Int[]         @default([])
+  notes             String?
+  active            Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  household     Household           @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  attendance    StaffAttendance[]
+  salaryPeriods StaffSalaryPeriod[]
+  payments      StaffPayment[]
+
+  @@index([householdId, active])
+}
+
+model StaffAttendance {
+  id          String           @id @default(uuid()) @db.Uuid
+  householdId String           @db.Uuid
+  staffId     String           @db.Uuid
+  date        DateTime         @db.Date
+  status      AttendanceStatus
+  notes       String?
+  markedById  String           @db.Uuid
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  staff     HouseholdStaff  @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  markedBy  HouseholdMember @relation(fields: [markedById], references: [id], onDelete: Restrict)
+
+  @@unique([staffId, date])
+  @@index([householdId, date])
+}
+
+/// Salary payable for one month. Live until finalised, then the snapshot is authoritative.
+model StaffSalaryPeriod {
+  id               String    @id @default(uuid()) @db.Uuid
+  householdId      String    @db.Uuid
+  staffId          String    @db.Uuid
+  month            DateTime  @db.Date
+  adjustment       Decimal   @default(0) @db.Decimal(12, 2)
+  adjustmentReason String?
+  finalizedAt      DateTime?
+  payable          Decimal?  @db.Decimal(12, 2)
+  breakdown        Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  household Household      @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  staff     HouseholdStaff @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  payments  StaffPayment[]
+
+  @@unique([staffId, month])
+}
+
+/// Salary actually handed over. Several payments may cover one month.
+model StaffPayment {
+  id             String        @id @default(uuid()) @db.Uuid
+  householdId    String        @db.Uuid
+  staffId        String        @db.Uuid
+  periodId       String        @db.Uuid
+  amount         Decimal       @db.Decimal(12, 2)
+  paidOn         DateTime      @db.Date
+  paidById       String        @db.Uuid
+  paymentMethod  PaymentMethod
+  notes          String?
+  expenseId      String        @unique @db.Uuid
+  idempotencyKey String?
+  voidedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  household Household         @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  staff     HouseholdStaff    @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  period    StaffSalaryPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  paidBy    HouseholdMember   @relation(fields: [paidById], references: [id], onDelete: Restrict)
+  expense   Expense           @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, idempotencyKey])
+  @@index([staffId, paidOn])
+}
+
+// ───────────────────────────── Meals and shopping ─────────────────────────────
+
+model MealPlan {
+  id                  String    @id @default(uuid()) @db.Uuid
+  householdId         String    @db.Uuid
+  date                DateTime  @db.Date
+  mealType            MealType
+  specialInstructions String?
+  /// Set once a user confirms cooking; only then is stock deducted.
+  consumedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  household Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  dishes    MealItem[]
+
+  @@unique([householdId, date, mealType])
+}
+
+model MealItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  mealPlanId   String  @db.Uuid
+  dishName     String
+  instructions String?
+  sortOrder    Int     @default(0)
+
+  mealPlan    MealPlan         @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+  ingredients MealIngredient[]
+
+  @@index([mealPlanId])
+}
+
+model MealIngredient {
+  id              String  @id @default(uuid()) @db.Uuid
+  mealItemId      String  @db.Uuid
+  inventoryItemId String  @db.Uuid
+  quantity        Decimal @db.Decimal(12, 3)
+  unit            Unit
+
+  mealItem      MealItem      @relation(fields: [mealItemId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([mealItemId])
+  @@index([inventoryItemId])
+}
+
+model ShoppingList {
+  id          String             @id @default(uuid()) @db.Uuid
+  householdId String             @db.Uuid
+  name        String
+  status      ShoppingListStatus @default(ACTIVE)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  household Household          @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  items     ShoppingListItem[]
+
+  @@index([householdId, status])
+}
+
+model ShoppingListItem {
+  id              String             @id @default(uuid()) @db.Uuid
+  listId          String             @db.Uuid
+  inventoryItemId String?            @db.Uuid
+  name            String
+  quantity        Decimal            @db.Decimal(12, 3)
+  unit            Unit
+  checked         Boolean            @default(false)
+  source          ShoppingItemSource @default(MANUAL)
+  purchaseId      String?            @db.Uuid
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  list          ShoppingList     @relation(fields: [listId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem?   @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+  purchase      GroceryPurchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+
+  @@index([listId])
+}
+
+// ───────────────────────────── Maintenance and assets ─────────────────────────────
+
+model Asset {
+  id             String    @id @default(uuid()) @db.Uuid
+  householdId    String    @db.Uuid
+  name           String
+  brand          String?
+  model          String?
+  serialNumber   String?
+  purchaseDate   DateTime? @db.Date
+  purchasePrice  Decimal?  @db.Decimal(12, 2)
+  warrantyExpiry DateTime? @db.Date
+  notes          String?
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  household Household         @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  /// Tasks raised against an asset are its service history.
+  tasks     MaintenanceTask[]
+  documents Document[]
+
+  @@index([householdId, active])
+}
+
+model MaintenanceTask {
+  id            String              @id @default(uuid()) @db.Uuid
+  householdId   String              @db.Uuid
+  title         String
+  description   String?
+  category      MaintenanceCategory @default(OTHER)
+  priority      TaskPriority        @default(MEDIUM)
+  status        TaskStatus          @default(PENDING)
+  expectedDate  DateTime?           @db.Date
+  completedDate DateTime?           @db.Date
+  assignedToId  String?             @db.Uuid
+  createdById   String              @db.Uuid
+  assetId       String?             @db.Uuid
+  vendor        String?
+  vendorContact String?
+  estimatedCost Decimal?            @db.Decimal(12, 2)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  household  Household            @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  assignedTo HouseholdMember?     @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: Restrict)
+  createdBy  HouseholdMember      @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  asset      Asset?               @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  /// Actual cost is the sum of these.
+  costs      MaintenanceExpense[]
+  documents  Document[]
+
+  @@index([householdId, status])
+  @@index([assetId])
+}
+
+model MaintenanceExpense {
+  id             String        @id @default(uuid()) @db.Uuid
+  householdId    String        @db.Uuid
+  taskId         String        @db.Uuid
+  amount         Decimal       @db.Decimal(12, 2)
+  paidOn         DateTime      @db.Date
+  paidById       String        @db.Uuid
+  paymentMethod  PaymentMethod
+  notes          String?
+  expenseId      String        @unique @db.Uuid
+  idempotencyKey String?
+  voidedAt       DateTime?
+  createdAt      DateTime      @default(now())
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  task      MaintenanceTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  paidBy    HouseholdMember @relation(fields: [paidById], references: [id], onDelete: Restrict)
+  expense   Expense         @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, idempotencyKey])
+  @@index([taskId])
+}
+
+// ───────────────────────────── Documents ─────────────────────────────
+
+model Document {
+  id                String           @id @default(uuid()) @db.Uuid
+  householdId       String           @db.Uuid
+  name              String
+  category          DocumentCategory
+  notes             String?
+  currentVersion    Int              @default(1)
+  billPaymentId     String?          @db.Uuid
+  rentRecordId      String?          @db.Uuid
+  assetId           String?          @db.Uuid
+  maintenanceTaskId String?          @db.Uuid
+  deletedAt         DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  household         Household          @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  billPayment       BillPayment?       @relation(fields: [billPaymentId], references: [id], onDelete: SetNull)
+  rentRecord        RentRecord?        @relation(fields: [rentRecordId], references: [id], onDelete: SetNull)
+  asset             Asset?             @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  maintenanceTask   MaintenanceTask?   @relation(fields: [maintenanceTaskId], references: [id], onDelete: SetNull)
+  versions          DocumentVersion[]
+  expenseAttachment ExpenseAttachment?
+
+  @@index([householdId, category, createdAt(sort: Desc)])
+}
+
+model DocumentVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  documentId   String   @db.Uuid
+  version      Int
+  storageKey   String   @unique
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  document   Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  uploadedBy HouseholdMember @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, version])
+}
+
+// ───────────────────────────── Notifications ─────────────────────────────
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  householdId String           @db.Uuid
+  memberId    String           @db.Uuid
+  type        NotificationType
+  title       String
+  body        String
+  href        String?
+  /// One notification per member per event, however often the job runs.
+  dedupeKey   String
+  readAt      DateTime?
+  /// Set once push delivery has been attempted.
+  pushedAt    DateTime?
+  createdAt   DateTime         @default(now())
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  member    HouseholdMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, dedupeKey])
+  @@index([memberId, readAt, createdAt(sort: Desc)])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  memberId  String   @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  member HouseholdMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId])
+}
