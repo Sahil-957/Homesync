@@ -2,12 +2,12 @@
 import { writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
-const house = `<path d="M10 24.5 24 12l14 12.5" fill="none" stroke="#f8faf7" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M14 23v11.5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V23" fill="none" stroke="#f8faf7" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="m19 28.4 3.7 3.6 6.6-7" fill="none" stroke="#a9d3bd" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+const house = `<path d="M10 24.5 24 12l14 12.5" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M14 23v11.5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V23" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="m19 28.4 3.7 3.6 6.6-7" fill="none" stroke="#ffd45c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
 const svg = (radius, inset = 0) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="${radius}" fill="#28654b"/><g transform="translate(24 24) scale(${1 - inset}) translate(-24 -24)">${house}</g></svg>`;
-const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 6 40 36">${house.replaceAll("#f8faf7", "#fff").replaceAll("#a9d3bd", "#fff")}</svg>`;
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="${radius}" fill="#1f63dc"/><g transform="translate(24 24) scale(${1 - inset}) translate(-24 -24)">${house}</g></svg>`;
+const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 6 40 36">${house.replaceAll("#ffd45c", "#ffffff")}</svg>`;
 
 const browser = await chromium.launch({ channel: "chrome" });
 const page = await browser.newPage();

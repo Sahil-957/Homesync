@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { BarList } from "@/components/charts/bar-list";
 import { BudgetChart, ContributionChart, MonthlyBars } from "@/components/charts/charts";
 import { DateRangeFilter } from "@/components/app/filters";
+import { categoryStyle } from "@/components/app/category-style";
 import { EmptyState, Figure, FigureStrip, LinkTabs, Meter, PageHeader, Panel, Pill } from "@/components/app/primitives";
 import { BILL_TYPES, MAINTENANCE_CATEGORIES } from "@/lib/constants";
 import { formatDate, formatMonth, isISODate, monthEnd, monthOf, monthStart, shiftMonth, todayISO } from "@/lib/dates";
@@ -110,7 +111,7 @@ async function Financial({ ctx, range }: Props) {
           <ChartTable><DataTable columns={["Month", ...r.members.map((m) => m.name)]} rows={r.months.map((m) => [formatMonth(m.month), ...r.members.map((p) => formatPaise(m.paid[p.id] ?? 0))])} /></ChartTable>
         </Panel>
         <Panel title="Where the money went">
-          <BarList rows={r.categories.map((c) => ({ name: c.name, amount: c.amount, value: formatPaise(c.amount), hint: share(c.amount, r.total) }))} />
+          <BarList rows={r.categories.map((c) => ({ ...categoryStyle(c.key), name: c.name, amount: c.amount, value: formatPaise(c.amount), hint: share(c.amount, r.total) }))} />
         </Panel>
         {hasBudget && (
           <Panel title="Budget and actual">
@@ -146,12 +147,12 @@ async function Grocery({ ctx, range }: Props) {
       </FigureStrip>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Panel title="Grocery spending by month">
-          <MonthlyBars data={r.months} name="Groceries" label="Grocery spending each month" />
+          <MonthlyBars data={r.months} name="Groceries" label="Grocery spending each month" hue="green" />
           <ChartTable><DataTable columns={["Month", "Groceries"]} rows={r.months.map((m) => [formatMonth(m.month), formatPaise(m.amount)])} /></ChartTable>
         </Panel>
         {r.stores.length > 0 && (
           <Panel title="Spending by store">
-            <BarList rows={r.stores.map((s) => ({ name: s.name, amount: s.amount, value: formatPaise(s.amount), hint: `${s.purchases} ${s.purchases === 1 ? "visit" : "visits"}` }))} />
+            <BarList rows={r.stores.map((s) => ({ hue: "green" as const, name: s.name, amount: s.amount, value: formatPaise(s.amount), hint: `${s.purchases} ${s.purchases === 1 ? "visit" : "visits"}` }))} />
           </Panel>
         )}
         {r.products.length > 0 && (
@@ -191,16 +192,16 @@ async function Utility({ ctx, range }: Props) {
         {hasPower && (
           <>
             <Panel title="Electricity used">
-              <MonthlyBars data={r.electricity.map((e) => ({ month: e.month, amount: e.units }))} unit="units" name="Used" label="Electricity units each month" />
+              <MonthlyBars data={r.electricity.map((e) => ({ month: e.month, amount: e.units }))} unit="units" name="Used" label="Electricity units each month" hue="orange" />
               <ChartTable><DataTable columns={["Month", "Units", "Cost"]} rows={r.electricity.map((e) => [formatMonth(e.month), e.units, formatPaise(e.amount)])} /></ChartTable>
             </Panel>
             <Panel title="Electricity cost">
-              <MonthlyBars data={r.electricity.map((e) => ({ month: e.month, amount: e.amount }))} name="Cost" label="Electricity cost each month" />
+              <MonthlyBars data={r.electricity.map((e) => ({ month: e.month, amount: e.amount }))} name="Cost" label="Electricity cost each month" hue="orange" />
               <ChartTable><DataTable columns={["Month", "Units", "Cost"]} rows={r.electricity.map((e) => [formatMonth(e.month), e.units, formatPaise(e.amount)])} /></ChartTable>
             </Panel>
           </>
         )}
-        {r.byType.length > 0 && <Panel title="Paid by type"><BarList rows={r.byType.map((t) => ({ name: BILL_TYPES[t.type], amount: t.amount, value: formatPaise(t.amount), hint: share(t.amount, r.total) }))} /></Panel>}
+        {r.byType.length > 0 && <Panel title="Paid by type"><BarList rows={r.byType.map((t) => ({ ...categoryStyle(t.type), name: BILL_TYPES[t.type], amount: t.amount, value: formatPaise(t.amount), hint: share(t.amount, r.total) }))} /></Panel>}
         {r.rent.length > 0 && (
           <Panel title="Rent history" flush>
             <DataTable columns={["Due", "Amount", "Paid"]} rows={r.rent.map((b) => [formatDate(b.dueDate), formatPaise(b.amount), b.paid ? <span key={b.id}>{formatDate(b.paidDate)}, {b.paidBy}{b.late && <Pill tone="warn" className="ml-2">Late</Pill>}</span> : <Pill key={b.id}>Not paid</Pill>])} />
@@ -240,7 +241,7 @@ async function Household({ ctx, range }: Props) {
         )}
         {r.maintenanceTotal > 0 && (
           <Panel title="Maintenance by month">
-            <MonthlyBars data={month("maintenance")} name="Maintenance" label="Maintenance spending each month" />
+            <MonthlyBars data={month("maintenance")} name="Maintenance" label="Maintenance spending each month" hue="orange" />
             <ChartTable><DataTable columns={["Month", "Maintenance"]} rows={month("maintenance").map((m) => [formatMonth(m.month), formatPaise(m.amount)])} /></ChartTable>
           </Panel>
         )}

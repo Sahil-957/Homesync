@@ -20,7 +20,7 @@ export function MovementList({ movements, showItem }: { movements: MovementDTO[]
           </div>
           {m.purchaseId && <Link href={`/purchases/${m.purchaseId}`} className="text-[0.82rem] text-primary hover:underline">Bill</Link>}
           <div className="text-right tabular-nums">
-            <p className={cn("font-semibold", m.delta > 0 && "text-primary")}>
+            <p className={cn("font-semibold", m.delta > 0 && "text-ink-green")}>
               {m.delta > 0 ? "+" : "−"}
               {formatQty(Math.abs(m.delta), m.unit)}
             </p>

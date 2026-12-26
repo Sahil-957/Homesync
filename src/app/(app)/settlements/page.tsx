@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { ArrowRight, HandCoins, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, CircleCheck, HandCoins, Plus, Trash2 } from "lucide-react";
 import { ContributionChart } from "@/components/charts/charts";
-import { EmptyState, PageHeader, Panel, Pill } from "@/components/app/primitives";
+import { personHue } from "@/components/app/hues";
+import { EmptyState, Initial, PageHeader, Panel, PersonDot, Pill } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -39,22 +40,29 @@ export default async function SettlementsPage() {
 
       {balances.transfers.length === 0 ? (
         <Panel>
-          <p className="text-lg font-semibold">All settled up</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">Nobody owes anything right now.</p>
+          <div className="flex items-center gap-3">
+            <CircleCheck className="size-8 shrink-0 text-fill-green" aria-hidden />
+            <div>
+              <p className="text-lg font-semibold">All settled up</p>
+              <p className="text-sm text-muted-foreground">Nobody owes anything right now.</p>
+            </div>
+          </div>
         </Panel>
       ) : (
         balances.transfers.map((t) => (
-          <Panel key={`${t.fromId}${t.toId}`}>
+          <Panel key={`${t.fromId}${t.toId}`} className="border-transparent bg-tint-blue shadow-none">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="flex items-center gap-2 text-sm">
-                  <span className="font-medium">{t.fromName}</span>
-                  <ArrowRight className="size-4 text-muted-foreground" aria-label="owes" />
-                  <span className="font-medium">{t.toName}</span>
+                <p className="flex items-center gap-2 font-medium">
+                  <Initial name={t.fromName} hue={personHue(ctx.members, t.fromId)} className="bg-card" />
+                  {t.fromName}
+                  <ArrowRight className="size-4 text-ink-blue" aria-label="owes" />
+                  <Initial name={t.toName} hue={personHue(ctx.members, t.toId)} className="bg-card" />
+                  {t.toName}
                 </p>
-                <p className="mt-0.5 text-3xl font-semibold tracking-tight tabular-nums">{formatPaise(t.amount)}</p>
+                <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">{formatPaise(t.amount)}</p>
               </div>
-              <SettlementDialog members={ctx.members} today={today} from={t.fromId} to={t.toId} amount={t.amount} trigger={<Button size="lg">Settle up</Button>} />
+              <SettlementDialog members={ctx.members} today={today} from={t.fromId} to={t.toId} amount={t.amount} trigger={<Button>Settle up</Button>} />
             </div>
           </Panel>
         ))
@@ -64,7 +72,7 @@ export default async function SettlementsPage() {
         <ul className="divide-y sm:hidden">
           {balances.members.map((m) => (
             <li key={m.memberId} className="px-4 py-3 tabular-nums">
-              <p className="flex justify-between gap-3 font-medium"><span>{m.name}</span><span>{balanceText(m.net)}</span></p>
+              <p className="flex justify-between gap-3 font-medium"><span className="flex items-center gap-2"><PersonDot members={ctx.members} id={m.memberId} /> {m.name}</span><span>{balanceText(m.net)}</span></p>
               <p className="mt-0.5 text-[0.82rem] text-muted-foreground">Paid {formatPaise(m.paid)}, share {formatPaise(m.share)}{settledText(m.settlementsSent - m.settlementsReceived)}</p>
             </li>
           ))}
@@ -82,7 +90,7 @@ export default async function SettlementsPage() {
           <TableBody>
             {balances.members.map((m) => (
               <TableRow key={m.memberId} className="tabular-nums">
-                <TableCell className="pl-4 font-medium sm:pl-5">{m.name}</TableCell>
+                <TableCell className="pl-4 font-medium sm:pl-5"><span className="flex items-center gap-2"><PersonDot members={ctx.members} id={m.memberId} /> {m.name}</span></TableCell>
                 <TableCell className="text-right">{formatPaise(m.paid)}</TableCell>
                 <TableCell className="text-right">{formatPaise(m.share)}</TableCell>
                 <TableCell className="text-right">{formatPaise(m.settlementsSent - m.settlementsReceived)}</TableCell>

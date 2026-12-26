@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Paperclip, Pencil, Plus, ReceiptText, Repeat, Undo2 } from "lucide-react";
-import { EmptyState, FigureStrip, Figure, LinkTabs, PageHeader, Panel, Pill } from "@/components/app/primitives";
+import { categoryStyle } from "@/components/app/category-style";
+import { EmptyState, FigureStrip, Figure, IconTile, LinkTabs, PageHeader, Panel, Pill } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
 import { BILL_TYPES, FREQUENCIES, PAYMENT_METHODS } from "@/lib/constants";
-import { addDays, formatDate, formatMonth, relativeDay, todayISO } from "@/lib/dates";
+import { addDays, diffDays, formatDate, formatMonth, relativeDay, todayISO } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { oneOf, type SearchParams } from "@/lib/search-params";
 import { cancelBill, reopenBill, setScheduleActive, undoBillPayment } from "@/server/actions/money";
@@ -65,8 +66,9 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
           <ul className="divide-y">
             {salaries.map((s) => (
               <li key={`${s.staffId}${s.month}`} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+                <IconTile {...categoryStyle("SALARY")} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{s.name}’s salary, {formatMonth(s.month)}</p>
+                  <p className="line-clamp-2 font-medium sm:line-clamp-1">{s.name}’s salary, {formatMonth(s.month)}</p>
                   <p className="text-[0.82rem] text-muted-foreground">Due {formatDate(s.dueDate)}, {relativeDay(s.dueDate, today)}</p>
                 </div>
                 {s.dueDate < today && <Pill tone="bad" className="hidden sm:inline-flex">Overdue</Pill>}
@@ -86,7 +88,8 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
             <ul className="divide-y">
               {schedules.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
-                  <div className="min-w-0 flex-1 basis-52">
+                  <IconTile {...categoryStyle(s.isRent ? "RENT" : s.type)} />
+                  <div className="min-w-0 flex-1 basis-44 sm:basis-52">
                     <p className="truncate font-medium">{s.name}</p>
                     <p className="truncate text-[0.82rem] text-muted-foreground">
                       {[FREQUENCIES[s.frequency], s.provider, s.accountNumber, `from ${formatDate(s.firstDueDate)}`].filter(Boolean).join(" · ")}
@@ -119,7 +122,8 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
             <ul className="divide-y">
               {bills.map((b) => (
                 <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
-                  <div className="min-w-0 flex-1 basis-40 sm:basis-52">
+                  <IconTile {...categoryStyle(b.type)} />
+                  <div className="min-w-0 flex-1 basis-32 sm:basis-52">
                     <p className="flex items-center gap-1.5 font-medium">
                       <span className="truncate">{b.title}</span>
                       {b.recurring && <Repeat className="size-3.5 shrink-0 text-muted-foreground" aria-label="Recurring" />}
@@ -146,7 +150,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
                           Skip
                         </ActionButton>
                         <BillDialog bill={b} today={today} lastReading={reading} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Edit ${b.title}`}><Pencil /></Button>} />
-                        <PayBillDialog bill={b} {...people} trigger={<Button size="sm">Pay</Button>} />
+                        <PayBillDialog bill={b} {...people} trigger={<Button size="sm" variant={b.overdue || diffDays(today, b.dueDate) <= 7 ? "default" : "outline"}>Pay</Button>} />
                       </>
                     )}
                     {b.status === "PAID" && (

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus, ShoppingBasket } from "lucide-react";
 import { DateRangeFilter, SearchFilter } from "@/components/app/filters";
-import { EmptyState, Notice, PageHeader, Panel } from "@/components/app/primitives";
+import { EmptyState, Notice, PageHeader, Panel, Initial } from "@/components/app/primitives";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatMonth, isISODate, monthOf } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
@@ -46,6 +46,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Se
             {rows.map((p) => (
               <li key={p.id}>
                 <Link href={`/purchases/${p.id}`} className="flex items-center gap-3 px-4 py-3 outline-none hover:bg-muted/60 focus-visible:bg-muted sm:px-5">
+                  <Initial name={p.storeName} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{p.storeName}</span>
                     <span className="block truncate text-[0.82rem] text-muted-foreground">{p.products.join(", ")}</span>

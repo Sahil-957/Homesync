@@ -30,7 +30,7 @@ export async function setBudget(ctx: Ctx, input: z.output<typeof budgetSchema>):
   });
 }
 
-export type BudgetLine = { categoryId: string | null; name: string; budget: number; spent: number };
+export type BudgetLine = { categoryId: string | null; key: string | null; name: string; budget: number; spent: number };
 
 /** Budget against actual shared spending for one month. */
 export async function getBudgetStatus(ctx: Ctx, month: string): Promise<{ overall: BudgetLine; categories: BudgetLine[] }> {
@@ -52,7 +52,7 @@ export async function getBudgetStatus(ctx: Ctx, month: string): Promise<{ overal
     }),
     db.category.findMany({
       where: { householdId, kind: "EXPENSE" },
-      select: { id: true, name: true, active: true },
+      select: { id: true, name: true, systemKey: true, active: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
   ]);
@@ -64,6 +64,7 @@ export async function getBudgetStatus(ctx: Ctx, month: string): Promise<{ overal
   return {
     overall: {
       categoryId: null,
+      key: null,
       name: "Whole household",
       budget: effective.get(null) ?? 0,
       spent: [...spent.values()].reduce((a, b) => a + b, 0),
@@ -71,6 +72,7 @@ export async function getBudgetStatus(ctx: Ctx, month: string): Promise<{ overal
     categories: categories
       .map((c) => ({
         categoryId: c.id,
+        key: c.systemKey,
         name: c.name,
         budget: effective.get(c.id) ?? 0,
         spent: spent.get(c.id) ?? 0,

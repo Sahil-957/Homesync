@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { FileText, FolderLock, ImageIcon, Upload } from "lucide-react";
 import { SearchFilter, SelectFilter } from "@/components/app/filters";
-import { EmptyState, LinkTabs, Notice, PageHeader, Panel, Pill } from "@/components/app/primitives";
+import { DOCUMENT_HUES } from "@/components/app/category-style";
+import { EmptyState, IconTile, LinkTabs, Notice, PageHeader, Panel, Pill } from "@/components/app/primitives";
 import { labelOptions } from "@/components/forms/options";
 import { Button } from "@/components/ui/button";
 import { DOCUMENT_CATEGORIES } from "@/lib/constants";
@@ -51,7 +52,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Se
                     deleted={view === "removed"}
                     trigger={
                       <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted sm:px-5">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground"><Icon className="size-4.5" aria-hidden /></span>
+                        <IconTile icon={Icon} hue={DOCUMENT_HUES[d.category]} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{d.name}</span>
                           <span className="block truncate text-[0.82rem] text-muted-foreground">{DOCUMENT_CATEGORIES[d.category]} · {file.uploadedBy}, {formatDate(todayISO(new Date(file.uploadedAt)))}</span>

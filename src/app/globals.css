@@ -21,6 +21,32 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-warning: var(--warning);
+  --color-warning-fill: var(--warning-fill);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-foreground: var(--warning-soft-foreground);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-foreground: var(--danger-soft-foreground);
+  --color-tint-blue: var(--tint-blue);
+  --color-ink-blue: var(--ink-blue);
+  --color-fill-blue: var(--fill-blue);
+  --color-tint-green: var(--tint-green);
+  --color-ink-green: var(--ink-green);
+  --color-fill-green: var(--fill-green);
+  --color-tint-violet: var(--tint-violet);
+  --color-ink-violet: var(--ink-violet);
+  --color-fill-violet: var(--fill-violet);
+  --color-tint-orange: var(--tint-orange);
+  --color-ink-orange: var(--ink-orange);
+  --color-fill-orange: var(--fill-orange);
+  --color-tint-pink: var(--tint-pink);
+  --color-ink-pink: var(--ink-pink);
+  --color-fill-pink: var(--fill-pink);
+  --color-tint-cyan: var(--tint-cyan);
+  --color-ink-cyan: var(--ink-cyan);
+  --color-fill-cyan: var(--fill-cyan);
+  --color-tint-slate: var(--tint-slate);
+  --color-ink-slate: var(--ink-slate);
+  --color-fill-slate: var(--fill-slate);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -30,6 +56,7 @@
   --color-series-4: var(--series-4);
   --font-sans: var(--font-geist-sans);
   --font-heading: var(--font-geist-sans);
+  --shadow-card: 0 1px 2px rgb(27 48 92 / 0.04), 0 6px 18px -8px rgb(27 48 92 / 0.1);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -39,31 +66,62 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
-  --background: #f7f7f3;
-  --foreground: #232a27;
+  --radius: 0.75rem;
+  --background: #f7f9fd;
+  --foreground: #1b2333;
   --card: #ffffff;
-  --card-foreground: #232a27;
+  --card-foreground: #1b2333;
   --popover: #ffffff;
-  --popover-foreground: #232a27;
-  --primary: #28654b;
-  --primary-foreground: #f8faf7;
-  --secondary: #ecefe9;
-  --secondary-foreground: #2b3430;
-  --muted: #f0f2ed;
-  --muted-foreground: #5d6963;
-  --accent: #e4ede6;
-  --accent-foreground: #1f4f3a;
-  --destructive: #ad3a2e;
-  --warning: #8a5a10;
-  --border: #e3e6df;
-  --input: #d5dad2;
-  --ring: #6f9d86;
-  /* Chart series. Checked for colour-blind separation and 3:1 contrast on white. */
-  --series-1: #1f7a55;
-  --series-2: #cf7f1f;
-  --series-3: #3d6cc0;
-  --series-4: #a84d7a;
+  --popover-foreground: #1b2333;
+  --primary: #1f63dc;
+  --primary-foreground: #ffffff;
+  --secondary: #e9eef6;
+  --secondary-foreground: #2c3850;
+  --muted: #f1f5fb;
+  --muted-foreground: #5a6579;
+  --accent: #e4eefe;
+  --accent-foreground: #1a57c6;
+  --border: #e3e9f2;
+  --input: #ccd5e3;
+  --ring: #7fa9f2;
+
+  /* Soft colours for sections, categories and people. Tint is the background, ink the icon or text on it, fill the bars. */
+  --tint-blue: #e4eefe;
+  --ink-blue: #1a57c6;
+  --fill-blue: #2f74ea;
+  --tint-green: #dcf4e6;
+  --ink-green: #0e6b45;
+  --fill-green: #1a9c67;
+  --tint-violet: #ede8fe;
+  --ink-violet: #5a3fc6;
+  --fill-violet: #7a5cf0;
+  --tint-orange: #ffe9da;
+  --ink-orange: #a2420c;
+  --fill-orange: #e0651c;
+  --tint-pink: #fde5f0;
+  --ink-pink: #a92264;
+  --fill-pink: #dd4a88;
+  --tint-cyan: #d8f2f8;
+  --ink-cyan: #0b6276;
+  --fill-cyan: #1591ad;
+  --tint-slate: #e9edf3;
+  --ink-slate: #455367;
+  --fill-slate: #74839a;
+
+  /* Status only. Never use these for a section, a person or a chart series. */
+  --destructive: #c22a37;
+  --danger-soft: #fde4e6;
+  --danger-soft-foreground: #a11d2b;
+  --warning: #8a5206;
+  --warning-fill: #d69a0c;
+  --warning-soft: #fff0c9;
+  --warning-soft-foreground: #6d4406;
+
+  /* People and chart series, in household order. Checked for colour-blind separation and 3:1 contrast on white. */
+  --series-1: var(--fill-blue);
+  --series-2: var(--fill-green);
+  --series-3: var(--fill-orange);
+  --series-4: var(--fill-violet);
 }
 
 @layer base {

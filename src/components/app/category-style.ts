@@ -1,0 +1,63 @@
+import {
+  Apple, Bath, Bean, Bug, Car, Carrot, Coffee, Cookie, CupSoda, Droplets, FlameKindling, Flame, Hammer, KeyRound, Milk, Package, Paintbrush, ReceiptText,
+  ShoppingBasket, Soup, SprayCan, Tag, Tv, UserRoundCheck, UtensilsCrossed, WashingMachine, Wheat, Wifi, Wrench, Zap, type LucideIcon,
+} from "lucide-react";
+import type { Hue } from "./hues";
+
+type Style = { icon: LucideIcon; hue: Hue };
+
+/** Built-in expense and inventory categories, bill types, repair types and meals. Each looks the same on every page. */
+const STYLES: Record<string, Style> = {
+  RENT: { icon: KeyRound, hue: "violet" },
+  GROCERIES: { icon: ShoppingBasket, hue: "green" },
+  ELECTRICITY: { icon: Zap, hue: "orange" },
+  WATER: { icon: Droplets, hue: "cyan" },
+  INTERNET: { icon: Wifi, hue: "blue" },
+  GAS: { icon: Flame, hue: "orange" },
+  SUBSCRIPTION: { icon: Tv, hue: "pink" },
+  SALARY: { icon: UserRoundCheck, hue: "pink" },
+  CLEANING: { icon: SprayCan, hue: "cyan" },
+  SUPPLIES: { icon: Package, hue: "blue" },
+  MAINTENANCE: { icon: Wrench, hue: "orange" },
+  TRANSPORTATION: { icon: Car, hue: "violet" },
+  OTHER: { icon: ReceiptText, hue: "slate" },
+
+  GRAINS: { icon: Wheat, hue: "orange" },
+  PULSES: { icon: Bean, hue: "pink" },
+  OILS: { icon: Droplets, hue: "orange" },
+  SPICES: { icon: FlameKindling, hue: "pink" },
+  VEGETABLES: { icon: Carrot, hue: "green" },
+  FRUITS: { icon: Apple, hue: "green" },
+  DAIRY: { icon: Milk, hue: "blue" },
+  SNACKS: { icon: Cookie, hue: "pink" },
+  BEVERAGES: { icon: CupSoda, hue: "violet" },
+  BATHROOM: { icon: Bath, hue: "cyan" },
+  HOUSEHOLD: { icon: Package, hue: "slate" },
+
+  PLUMBING: { icon: Droplets, hue: "cyan" },
+  ELECTRICAL: { icon: Zap, hue: "orange" },
+  APPLIANCE: { icon: WashingMachine, hue: "violet" },
+  CARPENTRY: { icon: Hammer, hue: "orange" },
+  PAINTING: { icon: Paintbrush, hue: "pink" },
+  PEST_CONTROL: { icon: Bug, hue: "green" },
+
+  BREAKFAST: { icon: Coffee, hue: "orange" },
+  LUNCH: { icon: Soup, hue: "green" },
+  DINNER: { icon: UtensilsCrossed, hue: "violet" },
+};
+
+/** Categories people add themselves have no key and get a plain tag. */
+export const categoryStyle = (key: string | null | undefined): Style => (key && STYLES[key]) || { icon: Tag, hue: "slate" };
+export const taskStyle = (category: string): Style => categoryStyle(category === "OTHER" ? "MAINTENANCE" : category);
+
+export const DOCUMENT_HUES: Record<string, Hue> = {
+  RENT_AGREEMENT: "violet",
+  ELECTRICITY_BILL: "orange",
+  WATER_BILL: "cyan",
+  INTERNET_BILL: "blue",
+  GROCERY_RECEIPT: "green",
+  SALARY_RECORD: "pink",
+  APPLIANCE_WARRANTY: "violet",
+  MAINTENANCE_RECEIPT: "orange",
+  OTHER: "slate",
+};

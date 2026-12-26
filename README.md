@@ -57,12 +57,14 @@ The app is built for Vercel, with a Neon database and a private S3-compatible bu
 
 ### 1. Database (Neon)
 
-Create a project in a region near you (Singapore is close to India). From **Connect**, copy two connection strings:
+**The short way:** let Vercel create it. Do step 3 first. The first deployment stops because there is no database yet. Then open the project’s **Storage** tab, create a Neon database in Singapore, connect it to **Production** only, and redeploy. Vercel adds the addresses itself, as `DATABASE_URL` and `DATABASE_URL_UNPOOLED`, so there is nothing to copy.
+
+**With your own Neon account:** create a project in a region near you (Singapore is close to India). From **Connect**, copy two connection strings:
 
 | Setting | Which one |
 | --- | --- |
 | `DATABASE_URL` | Pooled. The host contains `-pooler`. |
-| `DIRECT_URL` | Direct. The same host without `-pooler`. Only used for migrations. |
+| `DIRECT_URL` | Direct. The same host without `-pooler`. Only used for migrations. `DATABASE_URL_UNPOOLED` works too. |
 
 ### 2. File storage (Supabase, or any S3-compatible service)
 

@@ -189,7 +189,7 @@ export function suggestReorder(stockMilli: number, minMilli: number, reorderMill
 }
 
 const itemInclude = {
-  category: { select: { id: true, name: true, isSupply: true } },
+  category: { select: { id: true, name: true, systemKey: true, isSupply: true } },
   location: { select: { id: true, name: true } },
   stock: true,
 } satisfies Prisma.InventoryItemInclude;

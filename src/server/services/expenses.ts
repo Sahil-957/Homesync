@@ -281,7 +281,7 @@ export async function setExpenseVoided(ctx: Ctx, id: string, voided: boolean, re
 // ── Reads ──
 
 export const expenseInclude = {
-  category: { select: { id: true, name: true } },
+  category: { select: { id: true, name: true, systemKey: true } },
   paidBy: { select: { id: true, displayName: true } },
   splits: { include: { member: { select: { displayName: true } } }, orderBy: { member: { joinedAt: "asc" } } },
   attachments: {

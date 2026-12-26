@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Pencil, Plus, Refrigerator, Wrench } from "lucide-react";
 import { SearchFilter, SelectFilter } from "@/components/app/filters";
-import { EmptyState, LinkTabs, PageHeader, Panel, Pill } from "@/components/app/primitives";
+import { taskStyle } from "@/components/app/category-style";
+import { EmptyState, LinkTabs, PageHeader, Panel, Pill, IconTile } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { labelOptions } from "@/components/forms/options";
 import { Button } from "@/components/ui/button";
@@ -80,6 +81,7 @@ function TaskList({ tasks, options }: { tasks: TaskDTO[]; options: TaskOptions }
               options={options}
               trigger={
                 <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted sm:px-5">
+                  <IconTile {...taskStyle(t.category)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{t.title}</span>
                     <span className="block truncate text-[0.82rem] text-muted-foreground">

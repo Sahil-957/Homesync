@@ -8,6 +8,14 @@ import { markAttendance } from "@/server/actions/home";
 
 type Status = keyof typeof ATTENDANCE;
 
+/** The same meanings as the attendance calendar, in solid colour. */
+const SELECTED: Record<Status, string> = {
+  PRESENT: "bg-ink-green text-white shadow-sm",
+  ABSENT: "bg-destructive text-white shadow-sm",
+  LEAVE: "bg-warning text-white shadow-sm",
+  HOLIDAY: "bg-card text-foreground shadow-sm",
+};
+
 /** One tap to mark a day. Tapping the current status again clears it. */
 export function AttendanceButtons({ staffId, date, status, compact }: { staffId: string; date: string; status: Status | null; compact?: boolean }) {
   const [pending, startTransition] = useTransition();
@@ -31,9 +39,7 @@ export function AttendanceButtons({ staffId, date, status, compact }: { staffId:
           }
           className={cn(
             "h-9 rounded-md px-2.5 text-[0.8rem] font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:h-7",
-            shown === value && "bg-card text-foreground shadow-sm",
-            shown === value && value === "ABSENT" && "text-destructive",
-            shown === value && value === "PRESENT" && "text-primary",
+            shown === value ? SELECTED[value] : "hover:text-foreground",
           )}
         >
           {ATTENDANCE[value]}

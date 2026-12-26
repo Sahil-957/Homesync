@@ -2,13 +2,14 @@
 
 import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Hue } from "@/components/app/hues";
 import { formatDate, formatDayMonth, formatMonth } from "@/lib/dates";
 import { formatPaise, formatPaiseCompact } from "@/lib/money";
 
 /** Series colours follow the person or measure, never the ranking. */
 const SERIES = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
 const AXIS = { fontSize: 11, fill: "var(--muted-foreground)" };
-const GRID = "#e8ebe5";
+const GRID = "var(--border)";
 const shortMonth = (month: string) => formatMonth(month).replace(/ 20(\d\d)$/, " ’$1");
 
 function Frame({ label, height = 230, legend, children }: { label: string; height?: number; legend?: { name: string; color: string; line?: boolean }[]; children: ReactNode }) {
@@ -62,7 +63,7 @@ const cursor = { fill: "var(--muted)" };
 export type MonthPoint = { month: string; amount: number };
 
 /** One measure per month, in rupees or another unit. */
-export function MonthlyBars({ data, name, unit = "money", label }: { data: MonthPoint[]; name: string; unit?: "money" | "units"; label: string }) {
+export function MonthlyBars({ data, name, unit = "money", label, hue = "blue" }: { data: MonthPoint[]; name: string; unit?: "money" | "units"; label: string; hue?: Hue }) {
   const format = (v: number) => (unit === "money" ? formatPaise(v) : `${v} units`);
   return (
     <Frame label={label}>
@@ -71,7 +72,7 @@ export function MonthlyBars({ data, name, unit = "money", label }: { data: Month
         <XAxis dataKey="month" tickFormatter={shortMonth} {...xAxis} />
         <YAxis {...yAxis} tickFormatter={(v: number) => (unit === "money" ? formatPaiseCompact(v) : String(v))} />
         <Tooltip cursor={cursor} content={(p) => <Tip<MonthPoint> active={p.active} payload={p.payload} title={(r) => formatMonth(r.month)} rows={(r) => [{ name, value: format(r.amount) }]} />} />
-        <Bar dataKey="amount" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+        <Bar dataKey="amount" fill={`var(--fill-${hue})`} radius={[6, 6, 0, 0]} maxBarSize={24} isAnimationActive={false} />
       </BarChart>
     </Frame>
   );
@@ -82,6 +83,8 @@ type ContributionRow = { month: string; paid: Record<string, number> };
 /** What each person paid per month, side by side. */
 export function ContributionChart({ members, months }: { members: { id: string; name: string }[]; months: ContributionRow[] }) {
   const series = members.map((m, i) => ({ ...m, color: SERIES[i % SERIES.length] }));
+  // Keeps each month’s bars side by side, and narrow enough for a long range on a phone.
+  const barSize = Math.min(18, Math.max(3, Math.floor((240 / Math.max(1, months.length) - 4) / Math.max(1, members.length))));
   return (
     <Frame label="Contribution per person each month" legend={series}>
       <BarChart data={months} margin={{ top: 6, right: 4, bottom: 0, left: 0 }} barGap={2}>
@@ -93,7 +96,7 @@ export function ContributionChart({ members, months }: { members: { id: string; 
           content={(p) => <Tip<ContributionRow> active={p.active} payload={p.payload} title={(r) => formatMonth(r.month)} rows={(r) => series.map((s) => ({ name: s.name, color: s.color, value: formatPaise(r.paid[s.id] ?? 0) }))} />}
         />
         {series.map((s) => (
-          <Bar key={s.id} dataKey={(row: ContributionRow) => row.paid[s.id] ?? 0} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+          <Bar key={s.id} dataKey={(row: ContributionRow) => row.paid[s.id] ?? 0} name={s.name} fill={s.color} radius={[Math.min(4, barSize / 2), Math.min(4, barSize / 2), 0, 0]} barSize={barSize} isAnimationActive={false} />
         ))}
       </BarChart>
     </Frame>
@@ -125,7 +128,7 @@ export function BudgetChart({ data }: { data: BudgetRow[] }) {
             />
           )}
         />
-        <Bar dataKey="actual" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+        <Bar dataKey="actual" fill={SERIES[0]} radius={[6, 6, 0, 0]} maxBarSize={24} isAnimationActive={false} />
         <Line dataKey="limit" type="step" stroke="var(--muted-foreground)" strokeWidth={1.5} strokeDasharray="6 4" dot={rows.length === 1 ? { r: 4 } : false} activeDot={false} isAnimationActive={false} />
       </ComposedChart>
     </Frame>

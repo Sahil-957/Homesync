@@ -51,7 +51,7 @@ export async function getDashboard(ctx: Ctx) {
     ]);
 
   const paid = new Map(byMember.map((r) => [r.paidById, toPaise(r._sum.amount)]));
-  const names = new Map(budget.categories.map((c) => [c.categoryId, c.name]));
+  const lines = new Map(budget.categories.map((c) => [c.categoryId, c]));
   return {
     today,
     month,
@@ -61,7 +61,7 @@ export async function getDashboard(ctx: Ctx) {
     transfers: balances.transfers,
     budget: budget.overall,
     categories: categories
-      .map((c) => ({ name: names.get(c.categoryId) ?? "Other", amount: toPaise(c._sum.amount) }))
+      .map((c) => ({ key: lines.get(c.categoryId)?.key ?? null, name: lines.get(c.categoryId)?.name ?? "Other", amount: toPaise(c._sum.amount) }))
       .sort((a, b) => b.amount - a.amount),
     bills,
     inventory: {

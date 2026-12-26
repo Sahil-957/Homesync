@@ -120,7 +120,7 @@ describe("reports", () => {
     await createExpense(w.b, await expense(w, { title: "Net", amount: "999", paidById: w.b.memberId, categoryId: await w.category("INTERNET"), split: equal(w.a.memberId, w.b.memberId) }));
     const report = await financialReport(w.a, monthRange(thisMonth));
     expect(report.members.map((m) => [m.name, m.paid, m.share])).toEqual([["Asha", 200000, 149950], ["Bala", 99900, 149950]]);
-    expect(report.categories).toEqual([{ name: "Groceries", amount: 200000 }, { name: "Internet", amount: 99900 }]);
+    expect(report.categories).toEqual([{ key: "GROCERIES", name: "Groceries", amount: 200000 }, { key: "INTERNET", name: "Internet", amount: 99900 }]);
   });
   it("defuses spreadsheet formulas in CSV", () => {
     expect(toCsv([["=HYPERLINK(1)", "-50.00", 'a "b", c']])).toBe(`\uFEFF'=HYPERLINK(1),-50.00,"a ""b"", c"\r\n`);

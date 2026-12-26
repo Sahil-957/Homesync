@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, ListPlus, Plus } from "lucide-react";
 import { cn } from "cn";
+import { categoryStyle } from "@/components/app/category-style";
+import { INK, TINT } from "@/components/app/hues";
 import { PageHeader, Panel, Pill } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
@@ -65,7 +67,7 @@ export default async function MealsPage({ searchParams }: { searchParams: Search
       <Panel flush>
         <div className="hidden grid-cols-[7rem_repeat(4,1fr)] border-b text-[0.8rem] font-medium text-muted-foreground md:grid">
           <span className="px-5 py-2.5">Day</span>
-          {TYPES.map((t) => <span key={t} className="border-l px-3 py-2.5">{MEAL_TYPES[t]}</span>)}
+          {TYPES.map((t) => { const { icon: Icon, hue } = categoryStyle(t); return <span key={t} className="flex items-center gap-1.5 border-l px-3 py-2.5"><Icon className={cn("size-4", INK[hue])} aria-hidden /> {MEAL_TYPES[t]}</span>; })}
         </div>
         {eachDay(from, to).map((day) => (
           <div key={day} className={cn("grid border-b last:border-b-0 md:grid-cols-[7rem_repeat(4,1fr)]", day === today && "bg-accent/40")}>
@@ -84,10 +86,10 @@ export default async function MealsPage({ searchParams }: { searchParams: Search
                         items={items}
                         known={known}
                         trigger={
-                          <button type="button" className="h-full min-h-14 w-full rounded-lg border bg-card px-3 py-2 text-left outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50">
-                            <span className="block text-[0.74rem] text-muted-foreground md:hidden">{MEAL_TYPES[type]}</span>
-                            <span className="line-clamp-2 text-sm font-medium">{meal.dishes.map((d) => d.name).join(", ")}</span>
-                            {meal.cooked && <Pill tone="good" className="mt-1">Cooked</Pill>}
+                          <button type="button" className={cn("h-full min-h-14 w-full rounded-lg px-3 py-2 text-left outline-none hover:brightness-97 focus-visible:ring-3 focus-visible:ring-ring/50", TINT[categoryStyle(type).hue])}>
+                            <span className="block text-[0.74rem] font-medium md:hidden">{MEAL_TYPES[type]}</span>
+                            <span className="line-clamp-2 text-sm font-medium text-foreground">{meal.dishes.map((d) => d.name).join(", ")}</span>
+                            {meal.cooked && <Pill tone="good" className="mt-1 bg-card">Cooked</Pill>}
                           </button>
                         }
                       />

@@ -5,8 +5,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, Boxes, Check, ChevronsUpDown, LayoutDashboard, LogOut, Menu, Plus, Receipt, Settings } from "lucide-react";
 import { cn } from "cn";
-import { Logo } from "@/components/app/logo";
-import { NAV, QUICK_ACTIONS } from "@/components/app/nav-items";
+import { INK, TINT, type Hue } from "@/components/app/hues";
+import { Logo, LogoMark } from "@/components/app/logo";
+import { NAV, QUICK_ACTIONS, type NavItem } from "@/components/app/nav-items";
+import { IconTile } from "@/components/app/primitives";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import {
@@ -22,7 +24,7 @@ import { unsubscribeFromPush } from "@/lib/push-client";
 import { removePushSubscription, switchHousehold } from "@/server/actions/household";
 
 type Props = {
-  user: { name: string; email: string };
+  user: { name: string; email: string; hue: Hue };
   household: { id: string; name: string };
   households: { id: string; name: string }[];
   unread: number;
@@ -46,8 +48,8 @@ export function Shell({ user, household, households, unread, children }: Props) 
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-[#f1f3ed] lg:flex print:hidden">
-        <Link href="/dashboard" className="flex h-15 items-center px-5">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-card lg:flex print:hidden">
+        <Link href="/dashboard" className="flex h-15 shrink-0 items-center px-5 outline-none focus-visible:underline">
           <Logo />
         </Link>
         <nav aria-label="Main" className="flex-1 space-y-4 overflow-y-auto px-3 pt-1 pb-6">
@@ -66,15 +68,16 @@ export function Shell({ user, household, households, unread, children }: Props) 
         </nav>
       </aside>
 
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur-sm sm:px-6 lg:h-15 lg:px-8 print:hidden">
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-card px-4 sm:px-6 lg:h-15 lg:bg-background/90 lg:px-8 lg:backdrop-blur-sm print:hidden">
+        <LogoMark className="mr-0.5 lg:hidden" />
         <HouseholdName household={household} households={households} />
         <div className="ml-auto flex items-center gap-1.5">
-          <QuickAdd trigger={<Button className="hidden lg:inline-flex"><Plus /> Quick add</Button>} />
+          <QuickAdd trigger={<Button variant="outline" className="hidden bg-card lg:inline-flex"><Plus className="text-primary" /> Quick add</Button>} />
           <Button asChild variant="ghost" size="icon" className="relative">
             <Link href="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
-              <Bell />
+              <Bell className="size-4.5" />
               {unread > 0 && (
-                <span className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[0.62rem] font-semibold text-white tabular-nums">
+                <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[0.62rem] font-semibold text-white tabular-nums ring-2 ring-card lg:ring-background">
                   {unread > 99 ? "99+" : unread}
                 </span>
               )}
@@ -94,7 +97,7 @@ export function Shell({ user, household, households, unread, children }: Props) 
           <BottomLink href="/expenses" label="Expenses" icon={Receipt} active={isActive(pathname, "/expenses")} />
           <QuickAdd
             trigger={
-              <button type="button" aria-label="Quick add" className="mx-auto grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-primary/85">
+              <button type="button" aria-label="Quick add" className="mx-auto grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/30 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-primary/85">
                 <Plus className="size-6" />
               </button>
             }
@@ -107,17 +110,17 @@ export function Shell({ user, household, households, unread, children }: Props) 
   );
 }
 
-function NavLink({ href, label, icon: Icon, active }: { href: string; label: string; icon: typeof Plus; active: boolean }) {
+function NavLink({ href, label, icon: Icon, hue, active }: NavItem & { active: boolean }) {
   return (
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-[0.86rem] text-[#434f49] outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50",
-        active && "bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(35_42_39/0.08)] hover:bg-card",
+        "flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-[0.86rem] text-secondary-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+        active && ["font-semibold", TINT[hue]],
       )}
     >
-      <Icon className={cn("size-4 text-muted-foreground", active && "text-primary")} aria-hidden />
+      <Icon className={cn("size-4.5", INK[hue])} aria-hidden />
       {label}
     </Link>
   );
@@ -142,10 +145,10 @@ function QuickAdd({ trigger }: { trigger: ReactNode }) {
           <DialogTitle>Quick add</DialogTitle>
         </DialogHeader>
         <ul className="overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          {QUICK_ACTIONS.map(({ href, label, icon: Icon }) => (
+          {QUICK_ACTIONS.map(({ href, label, icon, hue }) => (
             <li key={href}>
               <Link href={href} onClick={() => setOpen(false)} className="flex h-12 items-center gap-3 rounded-lg px-3 outline-none hover:bg-muted focus-visible:bg-muted">
-                <Icon className="size-4.5 text-primary" aria-hidden />
+                <IconTile icon={icon} hue={hue} />
                 {label}
               </Link>
             </li>
@@ -175,15 +178,15 @@ function MoreMenu({ pathname }: { pathname: string }) {
             <div key={group.label}>
               <p className="mb-1.5 text-[0.78rem] font-medium text-muted-foreground">{group.label}</p>
               <ul className="grid grid-cols-2 gap-2">
-                {group.items.map(({ href, label, icon: Icon }) => (
+                {group.items.map(({ href, label, icon, hue }) => (
                   <li key={href}>
                     <Link
                       href={href}
                       onClick={() => setOpen(false)}
                       aria-current={isActive(pathname, href) ? "page" : undefined}
-                      className={cn("flex h-12 items-center gap-2.5 rounded-lg border px-3", isActive(pathname, href) && "border-primary/40 bg-accent")}
+                      className={cn("flex h-13 items-center gap-2.5 rounded-xl border px-2", isActive(pathname, href) && "border-primary/50 bg-muted font-medium")}
                     >
-                      <Icon className="size-4.5 text-primary" aria-hidden />
+                      <IconTile icon={icon} hue={hue} />
                       {label}
                     </Link>
                   </li>
@@ -226,7 +229,7 @@ function UserMenu({ user }: Pick<Props, "user">) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label="Your account" className="ml-1 grid size-9 place-items-center rounded-full bg-accent text-[0.78rem] font-semibold text-accent-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        <button type="button" aria-label="Your account" className={cn("ml-1 grid size-9 place-items-center rounded-full text-[0.78rem] font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50", TINT[user.hue])}>
           {initials}
         </button>
       </DropdownMenuTrigger>

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeftRight, Boxes, ListPlus, Plus } from "lucide-react";
 import { SearchFilter, SelectFilter } from "@/components/app/filters";
-import { EmptyState, Figure, FigureStrip, LinkTabs, PageHeader, Panel } from "@/components/app/primitives";
+import { categoryStyle } from "@/components/app/category-style";
+import { EmptyState, Figure, FigureStrip, LinkTabs, PageHeader, Panel, IconTile } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { namedOptions } from "@/components/forms/options";
 import { Button } from "@/components/ui/button";
@@ -117,6 +118,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Se
                 {items.map((i) => (
                   <li key={i.id} className="flex items-center gap-2 pr-3 hover:bg-muted/60 sm:pr-4">
                     <Link href={`/inventory/${i.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 outline-none focus-visible:bg-muted sm:pl-5">
+                      <IconTile {...categoryStyle(i.category.systemKey)} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{i.name}</span>
                         <span className="block truncate text-[0.82rem] text-muted-foreground">

@@ -2,13 +2,18 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
+import { FILL, nameHue, personHue, TINT, type Hue } from "./hues";
+import { SectionTile } from "./section-tile";
 
 export function PageHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{description}</p>}
+      <div className="flex min-w-0 items-start gap-3">
+        <SectionTile />
+        <div className="min-w-0">
+          <h1 className="text-2xl leading-tight font-semibold tracking-tight">{title}</h1>
+          {description && <p className="mt-0.5 max-w-prose text-sm text-muted-foreground">{description}</p>}
+        </div>
       </div>
       {children && <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">{children}</div>}
     </header>
@@ -32,7 +37,7 @@ export function Panel({
   flush?: boolean;
 }) {
   return (
-    <section className={cn("min-w-0 rounded-xl border bg-card shadow-[0_1px_2px_rgb(35_42_39/0.04)] print:break-inside-avoid print:shadow-none", className)}>
+    <section className={cn("min-w-0 rounded-xl border bg-card shadow-card print:break-inside-avoid print:shadow-none", className)}>
       {title && (
         <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 sm:px-5">
           <div className="min-w-0">
@@ -47,9 +52,9 @@ export function Panel({
   );
 }
 
-export function PanelLink({ href, children }: { href: string; children: ReactNode }) {
+export function PanelLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
   return (
-    <Link href={href} className="-my-1 inline-flex items-center gap-0.5 rounded-md py-1 text-[0.8rem] font-medium text-primary hover:underline">
+    <Link href={href} className={cn("-my-1 inline-flex items-center gap-0.5 rounded-md py-1 text-[0.8rem] font-medium text-primary hover:underline", className)}>
       {children}
       <ChevronRight className="size-3.5" aria-hidden />
     </Link>
@@ -72,9 +77,9 @@ export function EmptyState({ icon: Icon, title, children, action }: { icon: Luci
 export type Tone = "neutral" | "good" | "warn" | "bad";
 const TONES: Record<Tone, string> = {
   neutral: "bg-secondary text-secondary-foreground",
-  good: "bg-accent text-accent-foreground",
-  warn: "bg-[#f8ecd2] text-[#6f470a]",
-  bad: "bg-[#f8e3df] text-[#8c2c22]",
+  good: "bg-tint-green text-ink-green",
+  warn: "bg-warning-soft text-warning-soft-foreground",
+  bad: "bg-danger-soft text-danger-soft-foreground",
 };
 
 export function Pill({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
@@ -83,6 +88,31 @@ export function Pill({ tone = "neutral", children, className }: { tone?: Tone; c
       {children}
     </span>
   );
+}
+
+/** The icon at the start of a list row, in the colour of its section or category. */
+export function IconTile({ icon: Icon, hue = "slate" }: { icon: LucideIcon; hue?: Hue }) {
+  return (
+    <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", TINT[hue])}>
+      <Icon className="size-4.5" aria-hidden />
+    </span>
+  );
+}
+
+/** A round initial for a store or a person. The name is always written next to it. */
+export function Initial({ name, hue = nameHue(name), className }: { name: string; hue?: Hue; className?: string }) {
+  return (
+    <span className={cn("grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold", TINT[hue], className)} aria-hidden>
+      {[...name.trim()][0]?.toUpperCase()}
+    </span>
+  );
+}
+
+/** Each person keeps one colour everywhere, set by their place in the household's member list. */
+export const personColor = (members: { id: string }[], id: string) => FILL[personHue(members, id)];
+
+export function PersonDot({ members, id }: { members: { id: string }[]; id: string }) {
+  return <span className={cn("inline-block size-2 shrink-0 rounded-full", personColor(members, id))} aria-hidden />;
 }
 
 /** A label and value stacked, for summary strips. */
@@ -98,7 +128,7 @@ export function Figure({ label, value, hint, tone }: { label: string; value: Rea
 
 export function FigureStrip({ children }: { children: ReactNode }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl border bg-card px-4 py-4 shadow-[0_1px_2px_rgb(35_42_39/0.04)] sm:px-5 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl border bg-card px-4 py-4 shadow-card sm:px-5 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
       {children}
     </dl>
   );
@@ -117,7 +147,7 @@ export function Meter({ value, max, label }: { value: number; max: number; label
       className="h-2 overflow-hidden rounded-full bg-secondary"
     >
       <div
-        className={cn("h-full rounded-full", ratio >= 1 ? "bg-destructive" : ratio >= 0.85 ? "bg-series-2" : "bg-series-1")}
+        className={cn("h-full rounded-full", ratio >= 1 ? "bg-destructive" : ratio >= 0.85 ? "bg-warning-fill" : "bg-series-1")}
         style={{ width: `${Math.min(100, ratio * 100)}%` }}
       />
     </div>
@@ -140,7 +170,7 @@ export function LinkTabs({ tabs, current }: { tabs: { href: string; label: strin
         >
           {tab.label}
           {tab.count !== undefined && tab.count > 0 && (
-            <span className="rounded-full bg-secondary px-1.5 text-[0.7rem] tabular-nums">{tab.count}</span>
+            <span className={cn("rounded-full bg-secondary px-1.5 text-[0.7rem] tabular-nums", tab.value === current && "bg-accent text-accent-foreground")}>{tab.count}</span>
           )}
         </Link>
       ))}
@@ -149,5 +179,5 @@ export function LinkTabs({ tabs, current }: { tabs: { href: string; label: strin
 }
 
 export function Notice({ tone = "neutral", children }: { tone?: "neutral" | "warn"; children: ReactNode }) {
-  return <p className={cn("rounded-lg px-3 py-2 text-[0.82rem]", tone === "warn" ? "bg-[#f8ecd2] text-[#5f3d09]" : "bg-muted text-muted-foreground")}>{children}</p>;
+  return <p className={cn("rounded-lg px-3 py-2 text-[0.82rem]", tone === "warn" ? "bg-warning-soft text-warning-soft-foreground" : "bg-muted text-muted-foreground")}>{children}</p>;
 }

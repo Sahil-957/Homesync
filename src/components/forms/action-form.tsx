@@ -99,7 +99,7 @@ export function ActionForm<T>({ action, children, submitLabel, successMessage, o
         <div className={cn("space-y-4", inDialog && "flex-1 overflow-y-auto overscroll-contain px-5 py-4")}>{children}</div>
         <div className={cn("mt-5", inDialog && "mt-0 border-t bg-card px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
           {message && (
-            <p role="alert" className="mb-3 rounded-lg bg-[#f8e3df] px-3 py-2 text-sm text-[#8c2c22]">
+            <p role="alert" className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-soft-foreground">
               {message}
             </p>
           )}

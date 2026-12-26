@@ -250,7 +250,7 @@ function LineEditor({ line, number, items, categories, onChange, onRemove }: { l
         {item?.lastPrice && (
           <span className="tabular-nums">
             Last paid {formatPaise(item.lastPrice)}/{unitLabel(item.unit)}
-            {change !== 0 && <span className={change > 0 ? "text-warning" : "text-primary"}>, now {Math.abs(change)}% {change > 0 ? "higher" : "lower"}</span>}
+            {change !== 0 && <span className={change > 0 ? "text-warning" : "text-ink-green"}>, now {Math.abs(change)}% {change > 0 ? "higher" : "lower"}</span>}
           </span>
         )}
         {item && <span className="tabular-nums">{formatQty(item.stock, item.unit)} in stock</span>}

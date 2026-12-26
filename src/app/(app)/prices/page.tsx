@@ -46,7 +46,7 @@ export default async function PricesPage({ searchParams }: { searchParams: Searc
                     <span className="block text-xs text-muted-foreground">{formatDate(r.lastDate)}, {r.count === 1 ? "1 purchase" : `${r.count} purchases`}</span>
                   </TableCell>
                   <TableCell className="text-right font-medium">{formatPaise(r.current)}<span className="font-normal text-muted-foreground">/{unitLabel(r.unit)}</span></TableCell>
-                  <TableCell className={cn("text-right", r.change && (r.change > 0 ? "text-warning" : "text-primary"))}>{r.change === null ? "—" : r.change === 0 ? "Same" : `${r.change > 0 ? "+" : "−"}${Math.abs(r.change)}%`}</TableCell>
+                  <TableCell className={cn("text-right", r.change && (r.change > 0 ? "text-warning" : "text-ink-green"))}>{r.change === null ? "—" : r.change === 0 ? "Same" : `${r.change > 0 ? "+" : "−"}${Math.abs(r.change)}%`}</TableCell>
                   <TableCell className="hidden text-right md:table-cell">{r.previous === null ? "—" : formatPaise(r.previous)}</TableCell>
                   <TableCell className="hidden text-right md:table-cell">{formatPaise(r.lowest)}</TableCell>
                   <TableCell className="hidden text-right md:table-cell">{formatPaise(r.highest)}</TableCell>

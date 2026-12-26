@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { MonthStepper } from "@/components/app/filters";
-import { Meter, PageHeader, Panel } from "@/components/app/primitives";
+import { categoryStyle } from "@/components/app/category-style";
+import { IconTile, Meter, PageHeader, Panel } from "@/components/app/primitives";
 import { Button } from "@/components/ui/button";
 import { formatMonth, isMonth, monthOf, shiftMonth, todayISO } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
@@ -48,7 +49,8 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Sear
       <Panel title="By category" flush>
         <ul className="divide-y">
           {categories.map((c) => (
-            <li key={c.categoryId} className="flex items-center gap-4 px-4 py-3 sm:px-5">
+            <li key={c.categoryId} className="flex items-center gap-3 px-4 py-3 sm:gap-4 sm:px-5">
+              <IconTile {...categoryStyle(c.key)} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="truncate font-medium">{c.name}</span>

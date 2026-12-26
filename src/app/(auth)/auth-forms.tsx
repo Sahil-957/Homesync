@@ -56,7 +56,7 @@ export function LoginForm({ google, notice }: { google: boolean; notice?: string
   return (
     <>
       <Heading title="Sign in" />
-      {notice && <p className="mb-4 rounded-lg bg-[#f8ecd2] px-3 py-2 text-sm text-[#5f3d09]">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">{notice}</p>}
       {google && <GoogleButton label="Continue with Google" />}
       <ActionForm
         inDialog={false}
@@ -147,7 +147,7 @@ export function ForgotPasswordForm({ emailReady }: { emailReady: boolean }) {
     <>
       <Heading title="Reset your password">Enter your email and we’ll send you a link.</Heading>
       {!emailReady && (
-        <p className="mb-4 rounded-lg bg-[#f8ecd2] px-3 py-2 text-sm text-[#5f3d09]">
+        <p className="mb-4 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">
           Email is not set up on this HomeSync yet, so a link cannot be sent. Whoever runs it can reset your password with the command in the README.
         </p>
       )}

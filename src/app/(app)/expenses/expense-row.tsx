@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { ExternalLink, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { Pill } from "@/components/app/primitives";
+import { categoryStyle } from "@/components/app/category-style";
+import { IconTile, PersonDot, Pill } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { FormDialog } from "@/components/forms/form-dialog";
 import type { Member } from "@/components/forms/inputs";
@@ -22,16 +23,18 @@ export function ExpenseRow({ expense: e, ...options }: Props) {
       title={e.title}
       trigger={
         <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted sm:px-5">
+          <IconTile {...categoryStyle(e.category.systemKey)} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
-              <span className="truncate font-medium">{e.title}</span>
+              <span className="line-clamp-2 font-medium sm:line-clamp-1">{e.title}</span>
               {e.attachments.length > 0 && <Paperclip className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has a receipt" />}
             </span>
-            <span className="mt-0.5 block truncate text-[0.82rem] text-muted-foreground">
-              {e.category.name} · {e.paidBy.name} paid
+            <span className="mt-0.5 flex items-center gap-1.5 text-[0.82rem] text-muted-foreground">
+              <PersonDot members={options.members} id={e.paidBy.id} />
+              <span className="truncate">{e.paidBy.name} paid · {e.category.name}{e.scope === "INDIVIDUAL" && <span className="sm:hidden"> · Personal</span>}</span>
             </span>
           </span>
-          {e.scope === "INDIVIDUAL" && <Pill>Personal</Pill>}
+          {e.scope === "INDIVIDUAL" && <Pill className="hidden sm:inline-flex">Personal</Pill>}
           <span className="shrink-0 text-right">
             <span className="block font-semibold tabular-nums">{formatPaise(e.amount)}</span>
             <span className="mt-0.5 block text-[0.8rem] text-muted-foreground tabular-nums">{formatDate(e.date)}</span>

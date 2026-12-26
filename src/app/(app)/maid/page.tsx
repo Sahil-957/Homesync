@@ -135,9 +135,9 @@ export default async function MaidPage({ searchParams }: { searchParams: SearchP
 }
 
 const DAY_STYLE = {
-  PRESENT: "bg-accent text-accent-foreground",
-  ABSENT: "bg-[#f8e3df] text-[#8c2c22]",
-  LEAVE: "bg-[#f8ecd2] text-[#6f470a]",
+  PRESENT: "bg-tint-green text-ink-green",
+  ABSENT: "bg-danger-soft text-danger-soft-foreground",
+  LEAVE: "bg-warning-soft text-warning-soft-foreground",
   HOLIDAY: "bg-secondary text-secondary-foreground",
 };
 
