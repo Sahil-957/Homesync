@@ -107,31 +107,41 @@ Without this, everything else works, but files cannot be uploaded on Vercel beca
 
 ## Backups
 
-There are two things to back up: the database and the bucket.
-
-**Quick recovery.** Neon can restore a database to an earlier moment. How far back depends on your plan, so check it under your project's restore settings.
-
-**Your own copy.** Once a month, and before any upgrade, save one with the [PostgreSQL client tools](https://www.postgresql.org/download/). Their version must be at least your database's version.
+There are two things to back up: the database and the uploaded files. One command saves both:
 
 ```bash
-pg_dump "$DIRECT_URL" --format=custom --no-owner --no-privileges --file=homesync-backup.dump
+npm run backup
 ```
 
-To restore, create a **new, empty** database or Neon project and load the copy into it:
+It only reads from the live site, using the addresses in `.local/neon.env`. It needs `pg_dump` and `pg_restore` from the [PostgreSQL client tools](https://www.postgresql.org/download/), at least as new as your database. If they are not on your PATH, set `PG_TOOLS_DIR` to their folder.
+
+- Copies go to `.local/backups`. Add `-- --to <folder>` to choose another place.
+- It keeps every copy from the last 14 days, then one per month for a year. Uploaded files are never deleted from a backup.
+- Each uploaded file is compared with the original. If anything fails, the command reports it and shows a notification on Windows.
+
+**Run it every day.** On Windows, create a task in Task Scheduler that runs `node scripts\backup.mjs --to <folder>` in this folder. Then copy the backup folder to another place, such as a cloud drive, so that losing the computer does not lose the backups. They contain your financial records and documents, so keep them private.
+
+**Test it now and then**, for example once a month. This restores the newest copy into a throwaway database on your computer and compares every table and file:
 
 ```bash
-pg_restore --no-owner --no-privileges --dbname="$NEW_DIRECT_URL" homesync-backup.dump
+npm run backup:check -- --from <folder>
 ```
 
-Check the balances and the latest expenses there, then change `DATABASE_URL` and `DIRECT_URL` in Vercel and redeploy. Never restore over the live database.
+### Restore
 
-**Files.** Copy the bucket with a tool that speaks S3:
+**A recent mistake.** Neon can take the database back to an earlier moment. How far back depends on your plan: 6 hours on the free one. Look under your project’s restore settings.
 
-```bash
-aws s3 sync s3://homesync-files ./homesync-files --endpoint-url "$S3_ENDPOINT"
-```
+**From a backup:**
 
-Backups contain your financial records and documents. Keep them somewhere encrypted. Try a restore once, so you know it works before you need it.
+1. Create a **new, empty** Neon project, link this folder to it, and run `neon deploy` to create its bucket. The addresses are written to `.local/neon.env`.
+2. Load the newest copy. Add `--dump <name>` for an older one.
+
+   ```bash
+   npm run backup:restore -- --from <folder> --env .local/neon.env
+   ```
+
+   It refuses a database that is not empty, so it cannot overwrite your live data.
+3. Put the new addresses and keys into Vercel, as in [Put it online](#put-it-online), and redeploy. Check the balances and the latest expenses.
 
 For a readable copy, every report under **Reports** can be exported as CSV.
 
