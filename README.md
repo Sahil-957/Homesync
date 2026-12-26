@@ -53,7 +53,7 @@ The seed refuses to run in production, on a database that is not on this compute
 
 ## Put it online
 
-The app is built for Vercel, with a Neon database and a private S3-compatible bucket such as Supabase Storage.
+The app is built for Vercel, with a Neon database and a private S3-compatible bucket, which Neon can also provide.
 
 ### 1. Database (Neon)
 
@@ -66,19 +66,27 @@ The app is built for Vercel, with a Neon database and a private S3-compatible bu
 | `DATABASE_URL` | Pooled. The host contains `-pooler`. |
 | `DIRECT_URL` | Direct. The same host without `-pooler`. Only used for migrations. `DATABASE_URL_UNPOOLED` works too. |
 
-### 2. File storage (Supabase, or any S3-compatible service)
+### 2. File storage (Neon, or any S3-compatible service)
 
-1. Create a bucket, for example `homesync-files`. **Leave “Public bucket” off.**
-2. In the storage settings, turn on the S3 connection and create an access key.
-3. Fill in the settings:
+Neon can keep the files in the same project as the database. [neon.ts](neon.ts) describes a private bucket called `homesync-files`. Link this folder to your project, then create the bucket:
 
-   | Setting | Supabase value |
-   | --- | --- |
-   | `STORAGE_DRIVER` | `s3` |
-   | `S3_ENDPOINT` | `https://<project>.storage.supabase.co/storage/v1/s3` |
-   | `S3_REGION` | The region shown beside the endpoint |
-   | `S3_BUCKET` | `homesync-files` |
-   | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The key you created |
+```bash
+neon link
+neon deploy
+```
+
+This writes the live addresses and keys to `.local/neon.env`, which Git ignores. Copy them into these settings:
+
+| Setting | Neon value | Supabase value |
+| --- | --- | --- |
+| `STORAGE_DRIVER` | `s3` | `s3` |
+| `S3_ENDPOINT` | `AWS_ENDPOINT_URL_S3` | `https://<project>.storage.supabase.co/storage/v1/s3` |
+| `S3_REGION` | `AWS_REGION` | The region shown beside the endpoint |
+| `S3_BUCKET` | `homesync-files` | The name of your bucket |
+| `S3_ACCESS_KEY_ID` | `AWS_ACCESS_KEY_ID` | The access key you created |
+| `S3_SECRET_ACCESS_KEY` | `AWS_SECRET_ACCESS_KEY` | Its secret |
+
+For Supabase, create the bucket yourself and **leave “Public bucket” off**. Then turn on the S3 connection in the storage settings and create an access key.
 
 Without this, everything else works, but files cannot be uploaded on Vercel because its disk is temporary.
 

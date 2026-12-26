@@ -1,8 +1,10 @@
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({
-  // HomeSync uses Neon for PostgreSQL only. Sign-in is handled by the app itself.
+  // HomeSync uses Neon for PostgreSQL and file storage. Sign-in is handled by the app itself.
   auth: false,
+  // Bills and documents. Private: files open only through short-lived links the app creates.
+  buckets: { "homesync-files": { access: "private" } },
   // Live addresses go here, never into .env, so local commands cannot reach the real household data.
   envFiles: [".local/neon.env"],
   // Branch policy: per-branch tuning
