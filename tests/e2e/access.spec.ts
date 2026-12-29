@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { addExpense, createHome, dialog, ownAddress, PASSWORD, pdf } from "./helpers";
 
-const PAGES = ["dashboard", "expenses", "settlements", "budgets", "bills", "rent", "inventory", "purchases", "purchases/new", "prices", "shopping", "meals", "maid", "maintenance", "documents", "reports", "notifications", "settings"];
+const PAGES = ["dashboard", "expenses", "settlements", "budgets", "bills", "rent", "inventory", "purchases", "purchases/new", "prices", "shopping", "meals", "electricity", "deliveries", "chores", "contacts", "maid", "rent/receipt/3f0c9a52-0a55-4c2f-9f0e-0f4d6c9c1a11", "maintenance", "documents", "reports", "notifications", "settings"];
 
 test("signed-out visitors only reach the sign-in page", async ({ page, request }) => {
+  // Visits every page, on a server that has only just started.
+  test.setTimeout(240_000);
   for (const path of PAGES) {
     await page.goto(`/${path}`);
     await expect(page).toHaveURL(/\/login$/);

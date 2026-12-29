@@ -78,6 +78,7 @@ enum ExpenseSource {
   BILL
   SALARY
   MAINTENANCE
+  DELIVERY
 }
 
 enum BillType {
@@ -115,6 +116,32 @@ enum AttendanceStatus {
   ABSENT
   LEAVE
   HOLIDAY
+}
+
+enum AttendanceVisit {
+  MORNING
+  EVENING
+}
+
+enum DeliveryKind {
+  MILK
+  WATER
+  NEWSPAPER
+  TIFFIN
+  LAUNDRY
+  OTHER
+}
+
+enum ChoreFrequency {
+  ONCE
+  DAILY
+  WEEKLY
+  FORTNIGHTLY
+  MONTHLY
+  BIMONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
 }
 
 enum PaymentCycle {
@@ -291,6 +318,12 @@ model Household {
   expiryAlertDays   Int       @default(7)
   warrantyAlertDays Int       @default(30)
   automationRanOn   DateTime? @db.Date
+  /// Rupees per unit, for estimates. Null means "work it out from the last bill".
+  electricityRate   Decimal?  @db.Decimal(8, 2)
+  /// Charges that do not depend on units, added to every estimate.
+  electricityFixed  Decimal?  @db.Decimal(12, 2)
+  /// Set when someone closes the setup list on the home screen.
+  setupHiddenAt     DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -310,12 +343,21 @@ model Household {
   recurringBills      RecurringBill[]
   billPayments        BillPayment[]
   readings            UtilityReading[]
+  meterReadings       MeterReading[]
   rentRecords         RentRecord[]
   deposits            Deposit[]
   staff               HouseholdStaff[]
   attendance          StaffAttendance[]
   salaryPeriods       StaffSalaryPeriod[]
   staffPayments       StaffPayment[]
+  staffDuties         StaffDuty[]
+  staffDutyLogs       StaffDutyLog[]
+  deliveries          Delivery[]
+  deliveryEntries     DeliveryEntry[]
+  deliveryPayments    DeliveryPayment[]
+  chores              Chore[]
+  choreLogs           ChoreLog[]
+  contacts            HouseContact[]
   mealPlans           MealPlan[]
   shoppingLists       ShoppingList[]
   maintenanceTasks    MaintenanceTask[]
@@ -351,6 +393,12 @@ model HouseholdMember {
   deposits            Deposit[]
   attendanceMarked    StaffAttendance[]
   staffPayments       StaffPayment[]
+  meterReadings       MeterReading[]
+  dutiesMarked        StaffDutyLog[]
+  deliveryPayments    DeliveryPayment[]
+  choresAssigned      Chore[]
+  choresDone          ChoreLog[]           @relation("ChoreDoneBy")
+  choreTurns          ChoreLog[]           @relation("ChoreTurn")
   maintenanceAssigned MaintenanceTask[]    @relation("TaskAssignee")
   maintenanceCreated  MaintenanceTask[]    @relation("TaskCreator")
   maintenancePaid     MaintenanceExpense[]
@@ -618,6 +666,7 @@ model Expense {
   billPayment        BillPayment?
   staffPayment       StaffPayment?
   maintenanceExpense MaintenanceExpense?
+  deliveryPayment    DeliveryPayment?
 
   @@unique([householdId, idempotencyKey])
   @@index([householdId, expenseDate(sort: Desc)])
@@ -776,6 +825,24 @@ model UtilityReading {
   @@index([householdId, readingDate])
 }
 
+/// A look at the electricity meter between bills. Bills keep their own readings in UtilityReading.
+model MeterReading {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  date        DateTime @db.Date
+  reading     Decimal  @db.Decimal(12, 2)
+  /// The meter was replaced, so counting starts again from this reading.
+  newMeter    Boolean  @default(false)
+  notedById   String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  notedBy   HouseholdMember @relation(fields: [notedById], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, date])
+}
+
 /// Tenancy terms. Monthly rent itself is generated through the linked schedule.
 model RentRecord {
   id              String    @id @default(uuid()) @db.Uuid
@@ -842,6 +909,10 @@ model HouseholdStaff {
   deductLeaves      Boolean       @default(false)
   /// ISO weekdays off, 1 = Monday … 7 = Sunday.
   weeklyOffDays     Int[]         @default([])
+  /// 1 or 2. Someone who comes once still gets a mark for both halves of the day, always the same.
+  visitsPerDay      Int           @default(2)
+  /// The meal plan is shown with this person's visits.
+  cooks             Boolean       @default(true)
   notes             String?
   active            Boolean       @default(true)
   createdAt         DateTime      @default(now())
@@ -851,15 +922,56 @@ model HouseholdStaff {
   attendance    StaffAttendance[]
   salaryPeriods StaffSalaryPeriod[]
   payments      StaffPayment[]
+  duties        StaffDuty[]
 
   @@index([householdId, active])
 }
 
+/// A regular job besides cooking, such as washing dishes.
+model StaffDuty {
+  id          String            @id @default(uuid()) @db.Uuid
+  householdId String            @db.Uuid
+  staffId     String            @db.Uuid
+  title       String
+  visits      AttendanceVisit[]
+  /// ISO weekdays, 1 = Monday. Empty means every day.
+  weekdays    Int[]             @default([])
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  household Household      @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  staff     HouseholdStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  logs      StaffDutyLog[]
+
+  @@index([staffId, active])
+}
+
+/// A duty done on one visit. No row means not marked.
+model StaffDutyLog {
+  id          String          @id @default(uuid()) @db.Uuid
+  householdId String          @db.Uuid
+  dutyId      String          @db.Uuid
+  date        DateTime        @db.Date
+  visit       AttendanceVisit
+  markedById  String          @db.Uuid
+  createdAt   DateTime        @default(now())
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  duty      StaffDuty       @relation(fields: [dutyId], references: [id], onDelete: Cascade)
+  markedBy  HouseholdMember @relation(fields: [markedById], references: [id], onDelete: Restrict)
+
+  @@unique([dutyId, date, visit])
+  @@index([householdId, date])
+}
+
+/// One visit, worth half a day. A full day is a MORNING row and an EVENING row.
 model StaffAttendance {
   id          String           @id @default(uuid()) @db.Uuid
   householdId String           @db.Uuid
   staffId     String           @db.Uuid
   date        DateTime         @db.Date
+  visit       AttendanceVisit
   status      AttendanceStatus
   notes       String?
   markedById  String           @db.Uuid
@@ -870,7 +982,7 @@ model StaffAttendance {
   staff     HouseholdStaff  @relation(fields: [staffId], references: [id], onDelete: Restrict)
   markedBy  HouseholdMember @relation(fields: [markedById], references: [id], onDelete: Restrict)
 
-  @@unique([staffId, date])
+  @@unique([staffId, date, visit])
   @@index([householdId, date])
 }
 
@@ -920,6 +1032,145 @@ model StaffPayment {
 
   @@unique([householdId, idempotencyKey])
   @@index([staffId, paidOn])
+}
+
+// ───────────────────────────── Deliveries, chores and contacts ─────────────────────────────
+
+/// Something brought to the door regularly and paid by the month: milk, water cans, a newspaper.
+model Delivery {
+  id          String       @id @default(uuid()) @db.Uuid
+  householdId String       @db.Uuid
+  kind        DeliveryKind
+  name        String
+  /// What one of it is called: litre, can, paper.
+  unitName    String
+  vendorName  String?
+  vendorPhone String?
+  startDate   DateTime     @db.Date
+  endDate     DateTime?    @db.Date
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  household Household         @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  terms     DeliveryTerm[]
+  entries   DeliveryEntry[]
+  payments  DeliveryPayment[]
+
+  @@index([householdId])
+}
+
+/// Usual quantity and price from a date onwards, so a price rise never changes earlier months.
+model DeliveryTerm {
+  id         String   @id @default(uuid()) @db.Uuid
+  deliveryId String   @db.Uuid
+  from       DateTime @db.Date
+  /// Zero for something that comes only when asked, such as water cans.
+  quantity   Decimal  @db.Decimal(12, 3)
+  unitPrice  Decimal  @db.Decimal(12, 2)
+  /// ISO weekdays it comes on. Empty means every day.
+  weekdays   Int[]    @default([])
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@unique([deliveryId, from])
+}
+
+/// A day that differed from the usual quantity.
+model DeliveryEntry {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  deliveryId  String   @db.Uuid
+  date        DateTime @db.Date
+  quantity    Decimal  @db.Decimal(12, 3)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  delivery  Delivery  @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@unique([deliveryId, date])
+}
+
+/// Money given to the vendor for one month. Several payments may cover it.
+model DeliveryPayment {
+  id             String        @id @default(uuid()) @db.Uuid
+  householdId    String        @db.Uuid
+  deliveryId     String        @db.Uuid
+  month          DateTime      @db.Date
+  amount         Decimal       @db.Decimal(12, 2)
+  paidOn         DateTime      @db.Date
+  paidById       String        @db.Uuid
+  paymentMethod  PaymentMethod
+  expenseId      String        @unique @db.Uuid
+  idempotencyKey String?
+  voidedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  household Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  delivery  Delivery        @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  paidBy    HouseholdMember @relation(fields: [paidById], references: [id], onDelete: Restrict)
+  expense   Expense         @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, idempotencyKey])
+  @@index([deliveryId, month])
+}
+
+/// A household job that comes round again, such as taking out the garbage or changing the water filter.
+model Chore {
+  id           String         @id @default(uuid()) @db.Uuid
+  householdId  String         @db.Uuid
+  title        String
+  notes        String?
+  frequency    ChoreFrequency
+  nextDue      DateTime       @db.Date
+  assignedToId String?        @db.Uuid
+  /// Passes to the next person each time it is done.
+  takeTurns    Boolean        @default(false)
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  household  Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  assignedTo HouseholdMember? @relation(fields: [assignedToId], references: [id], onDelete: Restrict)
+  logs       ChoreLog[]
+
+  @@index([householdId, active, nextDue])
+}
+
+/// Each time a chore was done, with what it replaced so it can be undone.
+model ChoreLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  choreId     String   @db.Uuid
+  doneOn      DateTime @db.Date
+  doneById    String   @db.Uuid
+  wasDue      DateTime @db.Date
+  wasTurnOfId String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  household Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  chore     Chore            @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  doneBy    HouseholdMember  @relation("ChoreDoneBy", fields: [doneById], references: [id], onDelete: Restrict)
+  wasTurnOf HouseholdMember? @relation("ChoreTurn", fields: [wasTurnOfId], references: [id], onDelete: Restrict)
+
+  @@index([choreId, createdAt(sort: Desc)])
+}
+
+model HouseContact {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  name        String
+  /// What they do: electrician, society office, gas agency.
+  role        String
+  phone       String
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
 }
 
 // ───────────────────────────── Meals and shopping ─────────────────────────────

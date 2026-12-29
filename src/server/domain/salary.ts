@@ -1,4 +1,5 @@
 import { Decimal } from "decimal.js";
+import { DAYS_PER_VISIT, type AttendanceStatus } from "@/lib/attendance";
 import { daysInMonth, eachDay, isoWeekday, monthEnd, monthStart } from "@/lib/dates";
 
 export type SalaryRules = {
@@ -9,6 +10,7 @@ export type SalaryRules = {
   weeklyOffDays: number[];
 };
 
+/** Attendance is counted in days. A single visit is half of one. */
 export type SalaryBreakdown = {
   daysInMonth: number;
   employedDays: number;
@@ -17,7 +19,7 @@ export type SalaryBreakdown = {
   absent: number;
   leave: number;
   holiday: number;
-  /** Working days up to today with nothing recorded. They are never deducted. */
+  /** Working days up to today with nothing recorded. They are never deducted. Today stops counting at its first mark. */
   unmarked: number;
   basePaise: number;
   perDayPaise: number;
@@ -41,7 +43,8 @@ export function computeSalary(input: {
   joiningDate: string;
   leavingDate?: string | null;
   rules: SalaryRules;
-  attendance: { date: string; status: "PRESENT" | "ABSENT" | "LEAVE" | "HOLIDAY" }[];
+  /** One entry for each visit. */
+  attendance: { date: string; status: AttendanceStatus }[];
   adjustmentPaise?: number;
   today: string;
 }): SalaryBreakdown {
@@ -53,8 +56,11 @@ export function computeSalary(input: {
   const isWorkingDay = (iso: string) => !rules.weeklyOffDays.includes(isoWeekday(iso));
   const working = employed.filter(isWorkingDay);
 
-  const byDate = new Map(input.attendance.map((a) => [a.date, a.status]));
-  const count = (days: string[], status: string) => days.filter((day) => byDate.get(day) === status).length;
+  const byDate = new Map<string, AttendanceStatus[]>();
+  for (const a of input.attendance) byDate.set(a.date, [...(byDate.get(a.date) ?? []), a.status]);
+  const marked = (day: string, status?: AttendanceStatus) =>
+    (byDate.get(day) ?? []).filter((s) => !status || s === status).length * DAYS_PER_VISIT;
+  const count = (days: string[], status: AttendanceStatus) => days.reduce((sum, day) => sum + marked(day, status), 0);
   const absent = count(working, "ABSENT");
   const leave = count(working, "LEAVE");
 
@@ -83,7 +89,9 @@ export function computeSalary(input: {
     absent,
     leave,
     holiday: count(employed, "HOLIDAY"),
-    unmarked: working.filter((day) => day <= input.today && !byDate.has(day)).length,
+    unmarked: working
+      .filter((day) => day < input.today || (day === input.today && !byDate.has(day)))
+      .reduce((sum, day) => sum + 1 - marked(day), 0),
     basePaise,
     perDayPaise: round(salary.dividedBy(divisor)),
     deductibleDays,

@@ -7,6 +7,7 @@ import { BudgetChart, ContributionChart, MonthlyBars } from "@/components/charts
 import { DateRangeFilter } from "@/components/app/filters";
 import { categoryStyle } from "@/components/app/category-style";
 import { EmptyState, Figure, FigureStrip, LinkTabs, Meter, PageHeader, Panel, Pill } from "@/components/app/primitives";
+import { formatDays } from "@/lib/attendance";
 import { BILL_TYPES, MAINTENANCE_CATEGORIES } from "@/lib/constants";
 import { formatDate, formatMonth, isISODate, monthEnd, monthOf, monthStart, shiftMonth, todayISO } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
@@ -24,8 +25,8 @@ const VIEW_LABELS: Record<View, string> = { financial: "Money", grocery: "Grocer
 const VIEW_EXPORTS: Record<View, ExportName[]> = {
   financial: ["expenses", "settlements"],
   grocery: ["purchases", "stock"],
-  utility: ["bills"],
-  household: ["attendance", "salaries", "maintenance"],
+  utility: ["bills", "meter"],
+  household: ["attendance", "salaries", "deliveries", "chores", "maintenance"],
 };
 
 /** The longest range a report covers, so a mistyped year cannot ask for a century of months. */
@@ -230,8 +231,8 @@ async function Household({ ctx, range }: Props) {
       </FigureStrip>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         {r.attendance.length > 0 && (
-          <Panel title="Maid attendance" flush>
-            <DataTable columns={["Month", "Present", "Absent", "Leave", "Holiday"]} rows={r.attendance.map((a) => [<span key={a.month}>{formatMonth(a.month)}<span className="block text-xs font-normal text-muted-foreground">{a.staff}</span></span>, a.PRESENT, a.ABSENT, a.LEAVE, a.HOLIDAY])} />
+          <Panel title="Maid attendance" description="In days. One visit counts as half a day." flush>
+            <DataTable columns={["Month", "Present", "Absent", "Leave", "Holiday"]} rows={r.attendance.map((a) => [<span key={a.month}>{formatMonth(a.month)}<span className="block text-xs font-normal text-muted-foreground">{a.staff}</span></span>, ...[a.PRESENT, a.ABSENT, a.LEAVE, a.HOLIDAY].map(formatDays)])} />
           </Panel>
         )}
         {r.salaries.length > 0 && (

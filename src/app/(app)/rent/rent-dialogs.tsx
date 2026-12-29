@@ -10,9 +10,9 @@ import { paiseToInput } from "@/lib/money";
 import { addDeposit, endRent, saveRent } from "@/server/actions/money";
 import type { RentDTO } from "@/server/services/rent";
 
-export function RentDialog({ rent, today, trigger }: { rent?: RentDTO; today: string; trigger: ReactNode }) {
+export function RentDialog({ rent, today, trigger, param }: { rent?: RentDTO; today: string; trigger: ReactNode; param?: string }) {
   return (
-    <FormDialog title={rent ? "Edit rent agreement" : "Set up rent"} description="A rent bill is added for every month from the first due date." trigger={trigger}>
+    <FormDialog title={rent ? "Edit rent agreement" : "Set up rent"} description="A rent bill is added for every month from the first due date." trigger={trigger} param={param}>
       {(close) => (
         <ActionForm action={saveRent} submitLabel={rent ? "Save changes" : "Set up rent"} successMessage="Rent agreement saved" onSuccess={close} onCancel={close}>
           {rent && <input type="hidden" name="id" value={rent.id} />}

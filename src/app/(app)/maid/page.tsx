@@ -7,19 +7,22 @@ import { EmptyState, LinkTabs, Notice, PageHeader, Panel, Pill } from "@/compone
 import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ATTENDANCE, PAYMENT_METHODS, WEEKDAY_NAMES } from "@/lib/constants";
-import { eachDay, formatDate, formatMonth, isMonth, isoWeekday, monthEnd, monthOf, monthStart, todayISO } from "@/lib/dates";
+import { describeDay, formatDays, type AttendanceStatus } from "@/lib/attendance";
+import { ATTENDANCE, PAYMENT_METHODS, VISITS, WEEKDAY_NAMES } from "@/lib/constants";
+import { addDays, eachDay, formatDate, formatMonth, isMonth, isoWeekday, monthEnd, monthOf, monthStart, todayISO } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { pick, uuidParam, type SearchParams } from "@/lib/search-params";
-import { setSalaryFinal, setStaffActive, voidSalaryPayment } from "@/server/actions/home";
+import { removeDuty, setSalaryFinal, setStaffActive, voidSalaryPayment } from "@/server/actions/home";
 import { requirePageCtx } from "@/server/context";
-import { getStaffMonth, listStaff, salaryHistory, type SalaryMonth, type StaffDTO } from "@/server/services/staff";
-import { AttendanceButtons } from "./attendance-buttons";
+import { listDishIdeas, listMeals } from "@/server/services/meals";
+import { getStaffMonth, listDuties, listStaff, salaryHistory, type DutyDTO, type SalaryMonth, type StaffDTO } from "@/server/services/staff";
+import { DutyDialog } from "./duty-dialog";
+import { VisitPlan } from "./visit-plan";
 import { AdjustDialog, DayDialog, PaySalaryDialog, StaffDialog } from "./staff-dialogs";
 
 export const metadata: Metadata = { title: "Maid" };
 
-const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+const days = (n: number) => `${formatDays(n)} ${n > 0 && n <= 1 ? "day" : "days"}`;
 
 export default async function MaidPage({ searchParams }: { searchParams: SearchParams }) {
   const [ctx, params] = await Promise.all([requirePageCtx(), searchParams]);
@@ -32,8 +35,8 @@ export default async function MaidPage({ searchParams }: { searchParams: SearchP
       <>
         <PageHeader title="Maid" />
         <Panel>
-          <EmptyState icon={UserRound} title="Add your maid’s details" action={<StaffDialog today={today} trigger={<Button><Plus /> Add maid</Button>} />}>
-            Then mark attendance with one tap a day. HomeSync works out the salary by the rules you choose. They do not need an account.
+          <EmptyState icon={UserRound} title="Add your maid’s details" action={<StaffDialog today={today} param="staff" trigger={<Button><Plus /> Add maid</Button>} />}>
+            Then mark each visit with one tap, morning and evening, choose what should be cooked and send the list. HomeSync works out the salary by the rules you choose. They do not need an account.
           </EmptyState>
         </Panel>
       </>
@@ -44,8 +47,18 @@ export default async function MaidPage({ searchParams }: { searchParams: SearchP
   const joined = monthOf(staff.joiningDate);
   const asked = pick(params.month);
   const month = asked && isMonth(asked) && asked >= joined && asked <= thisMonth ? asked : thisMonth < joined ? joined : thisMonth;
-  const [salary, history] = await Promise.all([getStaffMonth(ctx, staff.id, month), salaryHistory(ctx, staff.id)]);
-  const todayStatus = salary.days.find((d) => d.date === today)?.status ?? null;
+  const planDate = pick(params.day) === "tomorrow" ? addDays(today, 1) : today;
+  const [salary, history, meals, ideas, duties] = await Promise.all([
+    getStaffMonth(ctx, staff.id, month),
+    salaryHistory(ctx, staff.id),
+    listMeals(ctx, planDate, planDate),
+    listDishIdeas(ctx),
+    listDuties(ctx, planDate, staff.id),
+  ]);
+  const todayMarks = salary.days.find((d) => d.date === today) ?? { MORNING: null, EVENING: null };
+  // Attendance cannot be marked before the first day or once the month is closed.
+  const canMark = today >= staff.joiningDate && (!staff.leavingDate || today <= staff.leavingDate) && !salary.finalized;
+  const here = `/maid?staff=${staff.id}`;
 
   return (
     <>
@@ -64,18 +77,18 @@ export default async function MaidPage({ searchParams }: { searchParams: SearchP
 
       {people.length > 1 && <LinkTabs current={staff.id} tabs={people.map((p) => ({ value: p.id, label: p.active ? p.name : `${p.name} (inactive)`, href: `/maid?staff=${p.id}` }))} />}
 
-      {staff.active && month === thisMonth && today >= staff.joiningDate && !salary.finalized && (
-        <Panel>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="font-medium">Today, {formatDate(today)}</p>
-            <div className="sm:w-96"><AttendanceButtons staffId={staff.id} date={today} status={todayStatus} /></div>
-          </div>
-        </Panel>
+      {staff.active && month === thisMonth && (
+        <>
+          <LinkTabs current={planDate === today ? "today" : "tomorrow"} tabs={[{ value: "today", label: "Today", href: here }, { value: "tomorrow", label: "Tomorrow", href: `${here}&day=tomorrow` }]} />
+          {staff.weeklyOffDays.includes(isoWeekday(planDate)) && <Notice>{planDate === today ? "Today" : "Tomorrow"} is {staff.name}’s weekly day off.</Notice>}
+          <VisitPlan staff={staff} date={planDate} today={today} marks={todayMarks} meals={meals} ideas={ideas} duties={duties} canMark={canMark} />
+        </>
       )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr]">
         <AttendanceCalendar staff={staff} salary={salary} month={month} today={today} max={thisMonth} />
         <div className="space-y-5">
+          <DutiesPanel staff={staff} duties={duties} />
           <SalaryPanel staff={staff} salary={salary} today={today} pay={<PaySalaryDialog staff={staff} salary={salary} members={ctx.members} me={ctx.memberId} today={today} trigger={<Button className="flex-1">Pay salary</Button>} />} />
           {salary.payments.length > 0 && (
             <Panel title="Payments" flush>
@@ -134,6 +147,31 @@ export default async function MaidPage({ searchParams }: { searchParams: SearchP
   );
 }
 
+function DutiesPanel({ staff, duties }: { staff: StaffDTO; duties: DutyDTO[] }) {
+  const taken = duties.map((d) => d.title);
+  const when = (d: DutyDTO) => [staff.visitsPerDay > 1 && (d.visits.length > 1 ? "Morning and evening" : VISITS[d.visits[0]]), d.weekdays.length ? d.weekdays.map((n) => WEEKDAY_NAMES[n - 1].slice(0, 3)).join(", ") : "every day"].filter(Boolean).join(", ");
+  return (
+    <Panel title="Regular jobs" description="Besides cooking. They appear on each visit to tick off." flush action={<DutyDialog staffId={staff.id} visitsPerDay={staff.visitsPerDay} taken={taken} trigger={<Button size="sm" variant="outline"><Plus /> Add job</Button>} />}>
+      {duties.length === 0 ? (
+        <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">Add jobs such as washing dishes or sweeping.</p>
+      ) : (
+        <ul className="divide-y">
+          {duties.map((d) => (
+            <li key={d.id} className="flex items-center gap-1 py-2 pr-2 pl-4 sm:pl-5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{d.title}</p>
+                <p className="truncate text-[0.82rem] text-muted-foreground">{when(d)}</p>
+              </div>
+              <DutyDialog staffId={staff.id} visitsPerDay={staff.visitsPerDay} duty={d} taken={taken} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Edit ${d.title}`}><Pencil /></Button>} />
+              <ActionButton size="icon-sm" variant="ghost" aria-label={`Remove ${d.title}`} action={removeDuty} input={{ id: d.id }} successMessage="Job removed" confirm={{ title: `Remove “${d.title}”?`, body: "It no longer appears on new visits.", label: "Remove job" }}><Trash2 /></ActionButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
 const DAY_STYLE = {
   PRESENT: "bg-tint-green text-ink-green",
   ABSENT: "bg-danger-soft text-danger-soft-foreground",
@@ -155,32 +193,52 @@ function AttendanceCalendar({ staff, salary, month, today, max }: { staff: Staff
           const entry = byDate.get(day);
           const off = staff.weeklyOffDays.includes(isoWeekday(day));
           const outside = day < staff.joiningDate || Boolean(staff.leavingDate && day > staff.leavingDate);
-          const state = entry ? ATTENDANCE[entry.status] : off ? "Day off" : "";
+          // Both visits went the same way, so the day has one colour and one word. Otherwise each half shows its own.
+          const whole = entry && entry.MORNING === entry.EVENING ? entry.MORNING : null;
+          const split = entry && !whole ? [entry.MORNING, entry.EVENING] : null;
+          const state = whole ? ATTENDANCE[whole] : off ? "Day off" : "";
           const cell = (
             <button
               type="button"
               disabled={outside || salary.finalized}
-              aria-label={`${formatDate(day)}${state ? `, ${state}` : ", not marked"}${entry?.notes ? `. ${entry.notes}` : ""}`}
+              aria-label={`${formatDate(day)}, ${entry ? describeDay(entry) : state || "not marked"}${entry?.notes ? `. ${entry.notes}` : ""}`}
               title={entry?.notes ?? undefined}
               style={index === 0 ? { gridColumnStart: isoWeekday(day) } : undefined}
               className={cn(
-                "flex h-13 w-full flex-col items-center justify-center rounded-lg border border-transparent text-sm tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 enabled:hover:border-primary/40 sm:h-14",
-                entry ? DAY_STYLE[entry.status] : off ? "bg-muted text-muted-foreground" : "border-border",
+                "relative flex h-13 w-full flex-col items-center justify-center rounded-lg border border-transparent text-sm tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 enabled:hover:border-primary/40 sm:h-14",
+                whole ? DAY_STYLE[whole] : off && !split ? "bg-muted text-muted-foreground" : "border-border",
                 outside && "opacity-35",
                 day === today && "border-primary",
               )}
             >
-              <span className={cn("font-medium", day === today && "font-semibold")}>{Number(day.slice(8))}</span>
-              <span className="text-[0.64rem] leading-tight sm:text-[0.7rem]">{state || "\u00a0"}</span>
+              {split && <SplitDay statuses={split} />}
+              <span className={cn("relative font-medium", day === today && "font-semibold")}>{Number(day.slice(8))}</span>
+              <span className="text-[0.64rem] leading-tight sm:text-[0.7rem]">{split ? "\u00a0" : state || "\u00a0"}</span>
             </button>
           );
-          return outside || salary.finalized ? <span key={day} className="contents">{cell}</span> : <DayDialog key={day} staffId={staff.id} day={day} status={entry?.status ?? null} notes={entry?.notes ?? null} today={today} trigger={cell} />;
+          return outside || salary.finalized ? <span key={day} className="contents">{cell}</span> : <DayDialog key={day} staffId={staff.id} day={day} marks={entry} visitsPerDay={staff.visitsPerDay} notes={entry?.notes ?? null} today={today} trigger={cell} />;
         })}
       </div>
       <p className="mt-4 text-[0.82rem] text-muted-foreground tabular-nums">
-        {[`${b.present} present`, `${b.absent} absent`, `${b.leave} leave`, `${b.holiday} holiday`, b.unmarked > 0 && `${b.unmarked} not marked`].filter(Boolean).join(" · ")}
+        {[`${formatDays(b.present)} present`, `${formatDays(b.absent)} absent`, `${formatDays(b.leave)} leave`, `${formatDays(b.holiday)} holiday`, b.unmarked > 0 && `${formatDays(b.unmarked)} not marked`].filter(Boolean).join(" · ")}
       </p>
+      {(staff.visitsPerDay > 1 || salary.days.some((d) => d.MORNING !== d.EVENING)) && (
+        <p className="mt-1 text-[0.82rem] text-muted-foreground">Counted in days. One visit is half a day. Where a day is split, morning is on the left and evening on the right.</p>
+      )}
     </Panel>
+  );
+}
+
+/** Two halves behind the date, each with the first letter of its status. */
+function SplitDay({ statuses }: { statuses: (AttendanceStatus | null)[] }) {
+  return (
+    <span className="absolute inset-0 grid grid-cols-2 overflow-hidden rounded-[calc(var(--radius)-1px)]" aria-hidden>
+      {statuses.map((status, i) => (
+        <span key={i} className={cn("flex items-end justify-center pb-1.5 text-[0.64rem] leading-tight font-medium sm:pb-2 sm:text-[0.7rem]", status ? DAY_STYLE[status] : "text-muted-foreground")}>
+          {status ? ATTENDANCE[status][0] : "–"}
+        </span>
+      ))}
+    </span>
   );
 }
 

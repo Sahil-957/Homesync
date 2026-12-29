@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import type { HouseholdStaff } from "@/generated/prisma/client";
-import { ATTENDANCE, PER_DAY_BASIS } from "@/lib/constants";
-import { formatDate, formatMonth, monthEnd, monthOf, monthStart, shiftMonth, todayISO, toDbDate, toISO, daysInMonth } from "@/lib/dates";
+import { VISIT_KEYS, type AttendanceStatus, type DayMarks, type Visit } from "@/lib/attendance";
+import { ATTENDANCE, PER_DAY_BASIS, VISITS } from "@/lib/constants";
+import { formatDate, formatMonth, isoWeekday, monthEnd, monthOf, monthStart, shiftMonth, todayISO, toDbDate, toISO, daysInMonth } from "@/lib/dates";
 import { formatPaise, fromPaise, toPaise } from "@/lib/money";
 import { zAmount, zBool, zDate, zEnum, zId, zIdempotencyKey, zInt, zJson, zMonth, zOptText, zSignedMoney, zText } from "@/lib/validation";
 import { audit } from "@/server/audit";
@@ -26,6 +27,8 @@ export const staffSchema = z
     paidLeavesAllowed: zInt(0, 31).default(0),
     deductLeaves: zBool,
     weeklyOffDays: zJson(z.array(zInt(1, 7)).max(6)).default([]),
+    visitsPerDay: zInt(1, 2).default(2),
+    cooks: zBool,
     notes: zOptText(),
   })
   .refine((v) => !v.leavingDate || v.leavingDate >= v.joiningDate, { path: ["leavingDate"], message: "The leaving date must be after the joining date." });
@@ -78,11 +81,12 @@ async function ownStaff(tx: Tx, ctx: Ctx, id: string): Promise<HouseholdStaff> {
 
 // ── Attendance ──
 
+const zMark = zEnum(ATTENDANCE).nullable().optional();
 export const attendanceSchema = z.object({
   staffId: zId,
   date: zDate,
-  /** Omitted to clear the day. */
-  status: zEnum(ATTENDANCE).optional(),
+  /** The visits to change, each with its status or null to clear it. A visit left out stays as it is. */
+  visits: zJson(z.object({ MORNING: zMark, EVENING: zMark })),
   notes: zOptText(200),
 });
 
@@ -90,7 +94,7 @@ export async function markAttendance(ctx: Ctx, input: z.output<typeof attendance
   await transaction(async (tx) => {
     const staff = await ownStaff(tx, ctx, input.staffId);
     if (input.date < toISO(staff.joiningDate)) throw new DomainError("BEFORE_JOINING", `${staff.name} joined on ${formatDate(staff.joiningDate)}.`);
-    if (input.date > today && (input.status === "PRESENT" || input.status === "ABSENT")) {
+    if (input.date > today && VISIT_KEYS.some((visit) => input.visits[visit] === "PRESENT" || input.visits[visit] === "ABSENT")) {
       throw new DomainError("FUTURE_DATE", "Only leave and holidays can be marked for future days.");
     }
     const period = await tx.staffSalaryPeriod.findUnique({
@@ -99,29 +103,108 @@ export async function markAttendance(ctx: Ctx, input: z.output<typeof attendance
     if (period?.finalizedAt) {
       throw new DomainError("PERIOD_FINAL", `${formatMonth(monthOf(input.date))} salary is finalised. Reopen it to change attendance.`);
     }
-    const key = { staffId_date: { staffId: staff.id, date: toDbDate(input.date) } };
-    const before = await tx.staffAttendance.findUnique({ where: key });
-    if (!input.status) {
-      if (before) await tx.staffAttendance.delete({ where: key });
-    } else {
-      const data = { status: input.status, notes: input.notes ?? null, markedById: ctx.memberId };
-      await tx.staffAttendance.upsert({
-        where: key,
-        update: data,
-        create: { ...data, householdId: ctx.householdId, staffId: staff.id, date: toDbDate(input.date) },
+    const date = toDbDate(input.date);
+    const before = new Map((await tx.staffAttendance.findMany({ where: { staffId: staff.id, date } })).map((a) => [a.visit, a]));
+    // Visits given the same status share one line in the activity history.
+    const changed = new Map<AttendanceStatus | null, Visit[]>();
+    for (const visit of VISIT_KEYS) {
+      const status = input.visits[visit];
+      const old = before.get(visit);
+      const notes = input.notes ?? null;
+      if (status === undefined || (status === (old?.status ?? null) && (!old || notes === old.notes))) continue;
+      const key = { staffId: staff.id, date, visit };
+      if (status === null) {
+        await tx.staffAttendance.deleteMany({ where: key });
+      } else {
+        const data = { status, notes, markedById: ctx.memberId };
+        await tx.staffAttendance.upsert({
+          where: { staffId_date_visit: key },
+          update: data,
+          create: { ...data, ...key, householdId: ctx.householdId },
+        });
+      }
+      changed.set(status, [...(changed.get(status) ?? []), visit]);
+    }
+    for (const [status, visits] of changed) {
+      const when = `${formatDate(input.date)}${visits.length === 1 ? ` (${VISITS[visits[0]].toLowerCase()})` : ""}`;
+      await audit(tx, ctx, {
+        action: "attendance.marked",
+        entityType: "HouseholdStaff",
+        entityId: staff.id,
+        summary: status
+          ? `Marked ${staff.name} ${ATTENDANCE[status].toLowerCase()} on ${when}`
+          : `Cleared ${staff.name}’s attendance on ${when}`,
+        metadata: before.size ? { before: Object.fromEntries(visits.map((visit) => [visit, before.get(visit)?.status ?? null])) } : undefined,
       });
     }
-    await audit(tx, ctx, {
-      action: "attendance.marked",
-      entityType: "HouseholdStaff",
-      entityId: staff.id,
-      summary: input.status
-        ? `Marked ${staff.name} ${ATTENDANCE[input.status].toLowerCase()} on ${formatDate(input.date)}`
-        : `Cleared ${staff.name}’s attendance on ${formatDate(input.date)}`,
-      metadata: before ? { before: before.status } : undefined,
-    });
   });
 }
+
+// ── Jobs on each visit ──
+
+export const dutySchema = z.object({
+  staffId: zId,
+  title: zText("the job", 60),
+  visits: zJson(z.array(zEnum(VISITS)).min(1, "Choose at least one visit.").max(2)),
+  weekdays: zJson(z.array(zInt(1, 7)).max(7)).default([]),
+});
+
+export async function saveDuty(ctx: Ctx, id: string | undefined, input: z.output<typeof dutySchema>): Promise<{ id: string }> {
+  return transaction(async (tx) => {
+    const staff = await ownStaff(tx, ctx, input.staffId);
+    const data = { title: input.title, visits: [...new Set(input.visits)], weekdays: input.weekdays.length === 7 ? [] : [...new Set(input.weekdays)].sort() };
+    let dutyId = id;
+    if (dutyId) {
+      const updated = await tx.staffDuty.updateMany({ where: { id: dutyId, staffId: staff.id, householdId: ctx.householdId }, data });
+      if (!updated.count) throw notFound("That job");
+    } else {
+      dutyId = (await tx.staffDuty.create({ data: { householdId: ctx.householdId, staffId: staff.id, ...data } })).id;
+    }
+    await audit(tx, ctx, { action: id ? "duty.updated" : "duty.created", entityType: "HouseholdStaff", entityId: staff.id, summary: `${id ? "Changed" : "Added"} ${staff.name}’s job “${input.title}”` });
+    return { id: dutyId };
+  });
+}
+
+/** Takes the job off the list from now on. Days already ticked stay in the history. */
+export async function removeDuty(ctx: Ctx, id: string): Promise<void> {
+  await transaction(async (tx) => {
+    const duty = await tx.staffDuty.findFirst({ where: { id, householdId: ctx.householdId, active: true }, include: { staff: true } });
+    if (!duty) throw notFound("That job");
+    await tx.staffDuty.update({ where: { id }, data: { active: false } });
+    await audit(tx, ctx, { action: "duty.removed", entityType: "HouseholdStaff", entityId: duty.staffId, summary: `Removed ${duty.staff.name}’s job “${duty.title}”` });
+  });
+}
+
+export const dutyDoneSchema = z.object({ dutyId: zId, date: zDate, visit: zEnum(VISITS), done: z.boolean() });
+
+export async function setDutyDone(ctx: Ctx, input: z.output<typeof dutyDoneSchema>, today = todayISO()): Promise<void> {
+  if (input.date > today) throw new DomainError("FUTURE_DATE", "Only today and earlier days can be ticked.");
+  const duty = await db.staffDuty.findFirst({ where: { id: input.dutyId, householdId: ctx.householdId } });
+  if (!duty) throw notFound("That job");
+  const key = { dutyId: duty.id, date: toDbDate(input.date), visit: input.visit };
+  // Ticks happen many times a day, so they stay out of the activity history.
+  if (input.done) await db.staffDutyLog.createMany({ data: [{ ...key, householdId: ctx.householdId, markedById: ctx.memberId }], skipDuplicates: true });
+  else await db.staffDutyLog.deleteMany({ where: key });
+}
+
+/** The jobs due on a day, with the visits already ticked. */
+export async function listDuties(ctx: Ctx, date: string, staffId?: string) {
+  const rows = await db.staffDuty.findMany({
+    where: { householdId: ctx.householdId, staffId, active: true },
+    include: { logs: { where: { date: toDbDate(date) } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.map((d) => ({
+    id: d.id,
+    staffId: d.staffId,
+    title: d.title,
+    visits: VISIT_KEYS.filter((v) => d.visits.includes(v)),
+    weekdays: d.weekdays,
+    onToday: d.weekdays.length === 0 || d.weekdays.includes(isoWeekday(date)),
+    done: d.logs.map((l) => l.visit),
+  }));
+}
+export type DutyDTO = Awaited<ReturnType<typeof listDuties>>[number];
 
 // ── Salary ──
 
@@ -136,7 +219,12 @@ async function loadMonth(client: Tx, staff: HouseholdStaff, month: string, today
       },
     }),
   ]);
-  const days = attendance.map((a) => ({ date: toISO(a.date), status: a.status, notes: a.notes }));
+  const marks = attendance.map((a) => ({ date: toISO(a.date), visit: a.visit, status: a.status, notes: a.notes }));
+  const byDate = new Map<string, DayMarks & { date: string; notes: string | null }>();
+  for (const { date, visit, status, notes } of marks) {
+    const day = byDate.get(date) ?? { date, MORNING: null, EVENING: null, notes: null };
+    byDate.set(date, { ...day, [visit]: status, notes: day.notes ?? notes });
+  }
   // A finalised month keeps the figures it was finalised with, even if the salary changes later.
   const breakdown: SalaryBreakdown =
     period?.finalizedAt && period.breakdown
@@ -147,7 +235,7 @@ async function loadMonth(client: Tx, staff: HouseholdStaff, month: string, today
           joiningDate: toISO(staff.joiningDate),
           leavingDate: toISO(staff.leavingDate),
           rules: staff,
-          attendance: days,
+          attendance: marks,
           adjustmentPaise: toPaise(period?.adjustment),
           today,
         });
@@ -155,7 +243,7 @@ async function loadMonth(client: Tx, staff: HouseholdStaff, month: string, today
   const paid = payments.reduce((sum, p) => sum + toPaise(p.amount), 0);
   return {
     month,
-    days,
+    days: [...byDate.values()],
     breakdown,
     adjustmentReason: period?.adjustmentReason ?? null,
     finalized: Boolean(period?.finalizedAt),
@@ -351,6 +439,8 @@ export async function listStaff(ctx: Ctx) {
     paidLeavesAllowed: s.paidLeavesAllowed,
     deductLeaves: s.deductLeaves,
     weeklyOffDays: s.weeklyOffDays,
+    visitsPerDay: s.visitsPerDay,
+    cooks: s.cooks,
     notes: s.notes,
     active: s.active,
   }));

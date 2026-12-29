@@ -10,13 +10,15 @@ export type NotificationInput = {
   /** The same key never notifies a member twice. */
   dedupeKey: string;
   exceptMemberId?: string;
+  /** Tells one person instead of everyone. */
+  onlyMemberId?: string;
 };
 
 /** Creates one notification per active member. Push delivery happens after commit. */
 export async function notify(tx: Tx, householdId: string, input: NotificationInput): Promise<void> {
-  const { exceptMemberId, ...data } = input;
+  const { exceptMemberId, onlyMemberId, ...data } = input;
   const members = await tx.householdMember.findMany({
-    where: { householdId, active: true, ...(exceptMemberId && { id: { not: exceptMemberId } }) },
+    where: { householdId, active: true, ...(exceptMemberId && { id: { not: exceptMemberId } }), ...(onlyMemberId && { id: onlyMemberId }) },
     select: { id: true },
   });
   await tx.notification.createMany({

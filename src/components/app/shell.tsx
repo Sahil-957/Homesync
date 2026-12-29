@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Boxes, Check, ChevronsUpDown, LayoutDashboard, LogOut, Menu, Plus, Receipt, Settings } from "lucide-react";
+import { Bell, Check, ChevronsUpDown, LayoutDashboard, LogOut, Menu, Plus, Receipt, Settings, UserRoundCheck } from "lucide-react";
 import { cn } from "cn";
 import { INK, TINT, type Hue } from "@/components/app/hues";
 import { Logo, LogoMark } from "@/components/app/logo";
@@ -102,7 +102,7 @@ export function Shell({ user, household, households, unread, children }: Props) 
               </button>
             }
           />
-          <BottomLink href="/inventory" label="Inventory" icon={Boxes} active={isActive(pathname, "/inventory")} />
+          <BottomLink href="/maid" label="Maid" icon={UserRoundCheck} active={isActive(pathname, "/maid")} />
           <MoreMenu pathname={pathname} />
         </div>
       </nav>

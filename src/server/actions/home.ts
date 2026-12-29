@@ -16,6 +16,9 @@ export const saveStaff = defineAction(z.intersection(staff.staffSchema, z.object
 );
 export const setStaffActive = defineAction(byId.extend({ active: z.boolean() }), (ctx, { id, active }) => staff.setStaffActive(ctx, id, active));
 export const markAttendance = defineAction(staff.attendanceSchema, (ctx, input) => staff.markAttendance(ctx, input));
+export const saveDuty = defineAction(staff.dutySchema.extend({ id: zOptId }), (ctx, { id, ...input }) => staff.saveDuty(ctx, id, input));
+export const removeDuty = defineAction(byId, (ctx, { id }) => staff.removeDuty(ctx, id));
+export const setDutyDone = defineAction(staff.dutyDoneSchema, (ctx, input) => staff.setDutyDone(ctx, input));
 export const setSalaryAdjustment = defineAction(staff.adjustmentSchema, (ctx, input) => staff.setAdjustment(ctx, input));
 export const setSalaryFinal = defineAction(z.object({ staffId: zId, month: zMonth, final: z.boolean() }), (ctx, input) =>
   staff.setPeriodFinal(ctx, input.staffId, input.month, input.final),

@@ -57,6 +57,8 @@ export const addItemToList = defineAction(byId, (ctx, { id }) => shopping.addIte
 
 // Meals
 export const saveMeal = defineAction(meals.mealSchema.extend({ id: zOptId }), (ctx, { id, ...input }) => meals.saveMeal(ctx, id, input));
+export const planDay = defineAction(meals.dayPlanSchema, meals.planDay);
+export const repeatLastWeek = defineAction(z.object({ from: zDate }), (ctx, { from }) => meals.repeatLastWeek(ctx, from));
 export const deleteMeal = defineAction(byId, (ctx, { id }) => meals.deleteMeal(ctx, id));
 export const copyMeal = defineAction(meals.copyMealSchema, meals.copyMeal);
 export const confirmMeal = defineAction(meals.consumeSchema, meals.confirmMeal);

@@ -22,6 +22,7 @@ import * as rent from "@/server/services/rent";
 import { createSettlement, getBalances, settlementSchema } from "@/server/services/settlements";
 import * as shopping from "@/server/services/shopping";
 import * as staff from "@/server/services/staff";
+import { seedHouse } from "./seed-house";
 
 const PASSWORD = "homesync-demo";
 const PEOPLE = [
@@ -231,12 +232,14 @@ async function main() {
   // ── Maid ──
   const maid = await staff.saveStaff(a, undefined, staff.staffSchema.parse({
     name: "Sunita", phone: "+91 98000 00002", monthlySalary: "6500", joiningDate: `${shiftMonth(thisMonth, -4)}-01`, salaryDueDay: 5,
-    deductionMode: "PER_DAY", perDayBasis: "FIXED_30", paidLeavesAllowed: 2, deductLeaves: "on", weeklyOffDays: [7],
+    deductionMode: "PER_DAY", perDayBasis: "FIXED_30", paidLeavesAllowed: 2, deductLeaves: "on", weeklyOffDays: [7], cooks: "on",
   }));
   for (const day of eachDay(`${shiftMonth(thisMonth, -4)}-01`, addDays(today, -1))) {
     if (isoWeekday(day) === 7) continue;
     const roll = random();
-    await staff.markAttendance(who(Number(day.slice(8))), { staffId: maid.id, date: day, status: roll < 0.05 ? "ABSENT" : roll < 0.1 ? "LEAVE" : "PRESENT", notes: undefined });
+    // Mostly both visits. Now and then a whole day off, or just the evening missed.
+    const morning = roll < 0.04 ? "ABSENT" : roll < 0.08 ? "LEAVE" : "PRESENT";
+    await staff.markAttendance(who(Number(day.slice(8))), { staffId: maid.id, date: day, visits: { MORNING: morning, EVENING: roll < 0.16 && morning === "PRESENT" ? "ABSENT" : morning }, notes: undefined });
   }
   for (let m = 4; m >= 1; m -= 1) {
     const month = shiftMonth(thisMonth, -m);
@@ -281,6 +284,8 @@ async function main() {
       if (date < today && date >= addDays(today, -2)) await meals.confirmMeal(b, meals.consumeSchema.parse({ id, items: chosen.flatMap((d) => d.ingredients), allowNegative: true }));
     }
   }
+
+  await seedHouse({ a, b, staffId: maid.id, today, shared });
 
   // ── Shopping, maintenance, appliances and documents ──
   const { listId } = await shopping.addLowStock(a);

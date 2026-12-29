@@ -1,5 +1,6 @@
 import "server-only";
-import { addDays, monthEnd, monthOf, monthStart, shiftMonth, todayISO, toDbDate, toISO } from "@/lib/dates";
+import { addDays, isoWeekday, monthEnd, monthOf, monthStart, shiftMonth, todayISO, toDbDate, toISO } from "@/lib/dates";
+import { DAYS_PER_VISIT } from "@/lib/attendance";
 import { toPaise } from "@/lib/money";
 import type { Ctx } from "@/server/context";
 import { db } from "@/server/db";
@@ -21,7 +22,7 @@ export async function getDashboard(ctx: Ctx) {
   const monthDates = (m: string) => ({ gte: toDbDate(monthStart(m)), lte: toDbDate(monthEnd(m)) });
   const shared = { householdId, voidedAt: null, scope: "SHARED" as const };
 
-  const [byMember, lastMonth, balances, budget, bills, items, purchases, staff, salaries, meals, missing, tasks, activity, categories] =
+  const [byMember, lastMonth, balances, budget, bills, items, purchases, staff, visits, salaries, meals, missing, tasks, activity, categories] =
     await Promise.all([
       db.expense.groupBy({ by: ["paidById"], where: { ...shared, expenseDate: monthDates(month) }, _sum: { amount: true } }),
       db.expense.aggregate({
@@ -42,6 +43,7 @@ export async function getDashboard(ctx: Ctx) {
         include: { attendance: { where: { date: toDbDate(today) } } },
         orderBy: { joiningDate: "asc" },
       }),
+      db.staffAttendance.groupBy({ by: ["staffId"], where: { householdId, status: "PRESENT", date: monthDates(month) }, _count: true }),
       listSalaryDue(ctx, today),
       listMeals(ctx, today, today),
       getRequirements(ctx, today, today),
@@ -74,8 +76,14 @@ export async function getDashboard(ctx: Ctx) {
     staff: staff.map((s) => ({
       id: s.id,
       name: s.name,
-      status: s.attendance[0]?.status ?? null,
+      marks: {
+        MORNING: s.attendance.find((a) => a.visit === "MORNING")?.status ?? null,
+        EVENING: s.attendance.find((a) => a.visit === "EVENING")?.status ?? null,
+      },
+      visitsPerDay: s.visitsPerDay,
+      presentDays: (visits.find((v) => v.staffId === s.id)?._count ?? 0) * DAYS_PER_VISIT,
       joined: toISO(s.joiningDate) <= today,
+      off: s.weeklyOffDays.includes(isoWeekday(today)),
     })),
     salaries,
     meals,

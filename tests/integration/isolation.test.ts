@@ -3,8 +3,13 @@ import { addDays } from "@/lib/dates";
 import { db } from "@/server/db";
 import * as bills from "@/server/services/bills";
 import * as budgets from "@/server/services/budgets";
+import * as chores from "@/server/services/chores";
+import * as contacts from "@/server/services/contacts";
+import * as deliveries from "@/server/services/deliveries";
 import * as documents from "@/server/services/documents";
+import * as electricity from "@/server/services/electricity";
 import * as expenses from "@/server/services/expenses";
+import { getHouse } from "@/server/services/house";
 import * as inventory from "@/server/services/inventory";
 import * as maintenance from "@/server/services/maintenance";
 import * as meals from "@/server/services/meals";
@@ -20,6 +25,8 @@ import { createWorld, equal, expense, item, purchase, today, type World } from "
 let mine: World;
 let other: World;
 const ids: Record<string, string> = {};
+const milk = { kind: "MILK", name: "Milk", unitName: "litre", quantity: "1", unitPrice: "60", startDate: today, vendorName: "Ganesh Dairy", vendorPhone: "9800000001" };
+const plumber = { name: "Ravi", role: "Plumber", phone: "9800000002" };
 
 beforeAll(async () => {
   [mine, other] = await Promise.all([createWorld(), createWorld()]);
@@ -32,12 +39,23 @@ beforeAll(async () => {
   ids.schedule = (await bills.createSchedule(mine.a, bills.scheduleSchema.parse({ type: "INTERNET", name: "Wi-Fi", categoryId: await mine.category("INTERNET"), frequency: "MONTHLY", estimatedAmount: "999", firstDueDate: addDays(today, 3) }))).id;
   ids.rent = (await rent.saveRentRecord(mine.a, undefined, rent.rentSchema.parse({ propertyName: "Flat", monthlyRent: "1", startDate: today, firstDueDate: today }))).id;
   ids.staff = (await staff.saveStaff(mine.a, undefined, staff.staffSchema.parse({ name: "L", monthlySalary: "5000", joiningDate: today, salaryDueDay: "1", deductionMode: "NONE" }))).id;
-  ids.meal = (await meals.saveMeal(mine.a, undefined, meals.mealSchema.parse({ date: today, mealType: "LUNCH", dishes: [{ name: "Rice", ingredients: [{ itemId: ids.item, quantity: "1", unit: "KG" }] }] }))).id;
+  ids.meal = (await meals.saveMeal(mine.a, undefined, meals.mealSchema.parse({ date: today, mealType: "LUNCH", dishes: [{ name: "Secret stew", ingredients: [{ itemId: ids.item, quantity: "1", unit: "KG" }] }] }))).id;
   ids.list = (await shopping.createList(mine.a, { name: "List" })).id;
   ids.task = (await maintenance.saveTask(mine.a, undefined, maintenance.taskSchema.parse({ title: "Tap", category: "PLUMBING", priority: "LOW" }))).id;
   ids.cost = (await maintenance.addTaskCost(mine.a, maintenance.taskCostSchema.parse({ taskId: ids.task, amount: "50", date: today, paidById: mine.a.memberId, paymentMethod: "CASH", split }))).id;
   ids.asset = (await maintenance.saveAsset(mine.a, undefined, maintenance.assetSchema.parse({ name: "Fridge" }))).id;
   ids.document = (await documents.createDocument(mine.a, new File(["%PDF-1.4"], "a.pdf"), { name: "Secret", category: "OTHER" })).id;
+  await electricity.saveMeterReading(mine.a, electricity.meterSchema.parse({ date: today, reading: "100" }));
+  ids.reading = (await db.meterReading.findFirstOrThrow({ where: { householdId: mine.a.householdId } })).id;
+  ids.delivery = (await deliveries.saveDelivery(mine.a, undefined, deliveries.deliverySchema.parse(milk))).id;
+  ids.deliveryPayment = (await deliveries.payDelivery(mine.a, deliveries.deliveryPaymentSchema.parse({ deliveryId: ids.delivery, month: today.slice(0, 7), amount: "60", date: today, paidById: mine.a.memberId, paymentMethod: "UPI", split }))).id;
+  ids.chore = (await chores.saveChore(mine.a, undefined, chores.choreSchema.parse({ title: "Garbage", frequency: "DAILY", nextDue: today }))).id;
+  await chores.completeChore(mine.a, { id: ids.chore, due: today, doneById: undefined });
+  ids.contact = (await contacts.saveContact(mine.a, undefined, contacts.contactSchema.parse(plumber))).id;
+  ids.duty = (await staff.saveDuty(mine.a, undefined, staff.dutySchema.parse({ staffId: ids.staff, title: "Dishes", visits: ["MORNING"] }))).id;
+  await staff.setDutyDone(mine.a, { dutyId: ids.duty, date: today, visit: "MORNING", done: true });
+  ids.rentBill = (await db.billPayment.findFirstOrThrow({ where: { householdId: mine.a.householdId, type: "RENT" } })).id;
+  await bills.payBill(mine.a, ids.rentBill, bills.payBillSchema.parse({ amount: "1", paidDate: today, paidById: mine.a.memberId, paymentMethod: "UPI", split }));
   ids.version = (await db.documentVersion.findFirstOrThrow({ where: { documentId: ids.document } })).id;
 });
 
@@ -63,6 +81,20 @@ describe("household isolation", () => {
     expect(await maintenance.listTasks(x)).toEqual([]);
     expect(await maintenance.listAssets(x)).toEqual([]);
     expect(await documents.listDocuments(x)).toEqual([]);
+    expect(await electricity.getElectricity(x)).toMatchObject({ estimate: null, last: null, readings: [], bills: [], lastNoted: null });
+    expect(await bills.lastNotedMeter(x)).toBeNull();
+    expect(await deliveries.listDeliveries(x, today.slice(0, 7))).toEqual([]);
+    expect(await deliveries.countDeliveries(x)).toBe(0);
+    expect(await chores.listChores(x)).toEqual([]);
+    expect((await chores.choreHistory(x)).recent).toEqual([]);
+    expect(await contacts.listContacts(x)).toEqual([]);
+    expect(await contacts.linkedContacts(x)).toEqual([]);
+    expect(await staff.listDuties(x, today)).toEqual([]);
+    expect(await staff.listDuties(x, today, ids.staff)).toEqual([]);
+    expect(await rent.getRentReceipt(x, ids.rentBill)).toBeNull();
+    expect((await rent.rentYear(x)).every((m) => m.state === "NONE")).toBe(true);
+    expect(Object.values(await meals.listDishIdeas(x)).flat()).not.toContain("Secret stew");
+    expect(await getHouse(x)).toMatchObject({ rent: null, deliveries: [], chores: [], setup: { rent: false, electricity: false, maid: false, meals: false, deliveries: false, bills: false } });
     for (const name of Object.keys(EXPORTS) as ExportName[]) {
       expect(await exportRows(x, name, { from: addDays(today, -400), to: addDays(today, 60) }), name).toHaveLength(1);
     }
@@ -86,7 +118,7 @@ describe("household isolation", () => {
       "skip bill": () => bills.setBillCancelled(x, ids.bill, true),
       "pause schedule": () => bills.setScheduleActive(x, ids.schedule, false),
       "end rent": () => rent.endRentRecord(x, ids.rent, today),
-      "mark attendance": () => staff.markAttendance(x, { staffId: ids.staff, date: today, status: "PRESENT", notes: undefined }),
+      "mark attendance": () => staff.markAttendance(x, { staffId: ids.staff, date: today, visits: { MORNING: "PRESENT" }, notes: undefined }),
       "read salary": () => staff.getStaffMonth(x, ids.staff, today.slice(0, 7)),
       "pay salary": () => staff.paySalary(x, staff.salaryPaymentSchema.parse({ ...pay, staffId: ids.staff, month: today.slice(0, 7) })),
       "delete meal": () => meals.deleteMeal(x, ids.meal),
@@ -102,6 +134,24 @@ describe("household isolation", () => {
       "download file": () => documents.getDownloadUrl(x, ids.version, false),
       "delete document": () => documents.setDocumentDeleted(x, ids.document, true),
       "replace document": () => documents.addVersion(x, ids.document, new File(["%PDF-1.4"], "a.pdf")),
+      "delete meter reading": () => electricity.deleteMeterReading(x, ids.reading),
+      "edit delivery": () => deliveries.saveDelivery(x, ids.delivery, deliveries.deliverySchema.parse(milk)),
+      "stop delivery": () => deliveries.setDeliveryEnd(x, ids.delivery, today),
+      "delete delivery": () => deliveries.deleteDelivery(x, ids.delivery),
+      "mark delivery": () => deliveries.setDeliveryDays(x, deliveries.deliveryDaysSchema.parse({ deliveryId: ids.delivery, from: today, quantity: "0" })),
+      "add one delivery": () => deliveries.addOneToday(x, ids.delivery),
+      "pay delivery": () => deliveries.payDelivery(x, deliveries.deliveryPaymentSchema.parse({ ...pay, deliveryId: ids.delivery, month: today.slice(0, 7) })),
+      "void delivery payment": () => deliveries.voidDeliveryPayment(x, ids.deliveryPayment),
+      "edit chore": () => chores.saveChore(x, ids.chore, chores.choreSchema.parse({ title: "x", frequency: "DAILY", nextDue: today })),
+      "complete chore": () => chores.completeChore(x, { id: ids.chore, due: addDays(today, 1), doneById: undefined }),
+      "undo chore": () => chores.undoChore(x, ids.chore),
+      "delete chore": () => chores.deleteChore(x, ids.chore),
+      "edit contact": () => contacts.saveContact(x, ids.contact, contacts.contactSchema.parse(plumber)),
+      "delete contact": () => contacts.deleteContact(x, ids.contact),
+      "add job": () => staff.saveDuty(x, undefined, staff.dutySchema.parse({ staffId: ids.staff, title: "x", visits: ["MORNING"] })),
+      "edit job": () => staff.saveDuty(x, ids.duty, staff.dutySchema.parse({ staffId: ids.staff, title: "x", visits: ["MORNING"] })),
+      "tick job": () => staff.setDutyDone(x, { dutyId: ids.duty, date: today, visit: "MORNING", done: false }),
+      "remove job": () => staff.removeDuty(x, ids.duty),
       "attach to foreign expense": () => documents.createDocument(x, new File(["%PDF-1.4"], "a.pdf"), { name: "x", category: "OTHER" }, { expenseId: ids.expense }),
     };
     for (const [name, attempt] of Object.entries(attempts)) {
@@ -118,10 +168,22 @@ describe("household isolation", () => {
     await expect(budgets.setBudget(x, { month: today.slice(0, 7), categoryId: await mine.category("RENT"), amount: 1 })).rejects.toMatchObject(NOT_FOUND);
     const settlement = { fromId: x.memberId, toId: foreign, amount: "1", date: today, paymentMethod: "UPI", allowExcess: true } as const;
     await expect(settlements.createSettlement(x, settlements.settlementSchema.parse(settlement))).rejects.toMatchObject(NOT_FOUND);
+    const chore = { title: "Sweep", frequency: "DAILY", nextDue: today };
+    await expect(chores.saveChore(x, undefined, chores.choreSchema.parse({ ...chore, assignedToId: foreign }))).rejects.toMatchObject(NOT_FOUND);
+    const own = await chores.saveChore(x, undefined, chores.choreSchema.parse(chore));
+    await expect(chores.completeChore(x, { id: own.id, due: today, doneById: foreign })).rejects.toMatchObject(NOT_FOUND);
+    const { id } = await deliveries.saveDelivery(x, undefined, deliveries.deliverySchema.parse(milk));
+    await expect(deliveries.payDelivery(x, deliveries.deliveryPaymentSchema.parse({ deliveryId: id, month: today.slice(0, 7), amount: "60", date: today, paidById: foreign, paymentMethod: "UPI", split: equal(x.memberId) }))).rejects.toMatchObject(NOT_FOUND);
   });
 
   it("leaves the owner's data untouched", async () => {
-    expect((await expenses.listExpenses(mine.a, {})).count).toBe(3);
+    // The expense, the purchase, the repair, the milk and the rent.
+    expect((await expenses.listExpenses(mine.a, {})).count).toBe(5);
+    expect(await deliveries.listDeliveries(mine.a, today.slice(0, 7))).toMatchObject([{ name: "Milk", endDate: null, paid: 6000, left: 0 }]);
+    expect(await chores.listChores(mine.a)).toMatchObject([{ title: "Garbage", nextDue: addDays(today, 1) }]);
+    expect(await contacts.listContacts(mine.a)).toMatchObject([{ name: "Ravi", role: "Plumber" }]);
+    expect(await staff.listDuties(mine.a, today)).toMatchObject([{ title: "Dishes", done: ["MORNING"] }]);
+    expect((await electricity.getElectricity(mine.a)).readings).toHaveLength(1);
     expect((await inventory.getItem(mine.a, ids.item))?.stock).toBe(6000);
     expect(await documents.listDocuments(mine.a)).toHaveLength(1);
   });

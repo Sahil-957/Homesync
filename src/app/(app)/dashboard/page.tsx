@@ -1,18 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Boxes, CircleCheck, ShoppingBasket, UserPlus, type LucideIcon } from "lucide-react";
+import { ArrowRight, Boxes, Check, ChevronRight, CircleCheck, ListChecks, ReceiptText, ShoppingBasket, UserPlus, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
-import { categoryStyle, taskStyle } from "@/components/app/category-style";
+import { categoryStyle, deliveryStyle, taskStyle } from "@/components/app/category-style";
 import { personHue, TINT, type Hue } from "@/components/app/hues";
 import { BarList } from "@/components/charts/bar-list";
 import { IconTile, Initial, Meter, PageHeader, Panel, PanelLink, personColor, Pill, type Tone } from "@/components/app/primitives";
 import { QUICK_ACTIONS } from "@/components/app/nav-items";
+import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
+import { describeDay, formatDays } from "@/lib/attendance";
 import { ATTENDANCE, MEAL_TYPES } from "@/lib/constants";
-import { formatDate, formatDateTime, formatMonth, relativeDay, weekdayName } from "@/lib/dates";
+import { diffDays, formatDate, formatDateTime, formatDayMonth, formatMonth, relativeDay, weekdayName } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
+import { formatDelivered } from "@/lib/units";
+import { completeChore, setDeliveryDays, setSetupHidden } from "@/server/actions/house";
 import { requirePageCtx } from "@/server/context";
 import { getDashboard, type DashboardData } from "@/server/services/dashboard";
+import { getHouse, type House } from "@/server/services/house";
 import { AttendanceButtons } from "../maid/attendance-buttons";
 import { SettlementDialog } from "../settlements/settlement-dialog";
 
@@ -20,30 +25,24 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const ctx = await requirePageCtx();
-  const d = await getDashboard(ctx);
-  const alone = ctx.members.filter((m) => m.active).length < 2;
+  const [d, house] = await Promise.all([getDashboard(ctx), getHouse(ctx)]);
+  const tiles = houseTiles(d, house);
+  const money = d.spent > 0 || d.lastMonthToDate > 0 || d.transfers.length > 0 || d.budget.budget > 0;
 
   return (
     <>
       <PageHeader title="Dashboard" description={`${weekdayName(d.today)}, ${formatDate(d.today)}`} />
 
-      {alone && (
-        <Panel>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <UserPlus className="size-5 shrink-0 text-primary" aria-hidden />
-            <p className="flex-1 text-sm">You’re the only one here. Invite the person you live with so expenses can be split and both of you see the same information.</p>
-            <Button asChild size="sm"><Link href="/settings#members">Invite someone</Link></Button>
-          </div>
-        </Panel>
+      {!house.setupHidden && <SetupPanel setup={house.setup} />}
+
+      {tiles.length > 1 && (
+        <nav aria-label="Your house this month" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {tiles.map((tile) => <HouseTile key={tile.href} {...tile} />)}
+        </nav>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-5">
-        <SpendingPanel d={d} />
-        <BalancePanel d={d} members={ctx.members} />
-      </div>
-
-      <nav aria-label="Quick actions" className="grid grid-cols-4 gap-x-1 gap-y-2 rounded-xl border bg-card p-2 shadow-card sm:grid-cols-7">
-        {QUICK_ACTIONS.map(({ href, short, icon: Icon, hue }) => (
+      <nav aria-label="Quick actions" className="grid grid-cols-4 gap-x-1 gap-y-2 rounded-xl border bg-card p-2 shadow-card sm:grid-cols-8">
+        {QUICK_ACTIONS.slice(0, 8).map(({ href, short, icon: Icon, hue }) => (
           <Link key={href} href={href} className="flex flex-col items-center gap-1.5 rounded-lg px-1 py-2 text-center text-[0.75rem] leading-tight font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
             <span className={cn("grid size-12 place-items-center rounded-full", TINT[hue])}><Icon className="size-5" aria-hidden /></span>
             {short}
@@ -51,15 +50,31 @@ export default async function DashboardPage() {
         ))}
       </nav>
 
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <TodayPanel d={d} house={house} />
+        <AttentionPanel d={d} house={house} />
+      </div>
+
+      {money ? (
+        <div className="grid gap-5 lg:grid-cols-5">
+          <SpendingPanel d={d} />
+          <BalancePanel d={d} members={ctx.members} />
+        </div>
+      ) : (
+        <Panel>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <p className="flex-1 text-sm">No shared spending yet. Add what you buy for the house, and you will see who paid and who owes whom.</p>
+            <Button asChild size="sm" variant="outline"><Link href="/expenses?open=expense">Add expense</Link></Button>
+          </div>
+        </Panel>
+      )}
+
       <div className="grid gap-5 lg:grid-cols-2">
-        {/* Two separate columns on wide screens, so no card leaves a gap. On phones they join into one list, most urgent first. */}
+        {/* Two separate columns on wide screens, so no card leaves a gap. On phones they join into one list. */}
         <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
-          <AttentionPanel d={d} />
-          <InventoryPanel d={d} />
-          <Panel className="order-5" title="Recent groceries" flush action={<PanelLink href="/purchases">All purchases</PanelLink>}>
-            {d.purchases.length === 0 ? (
-              <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No grocery purchases yet.</p>
-            ) : (
+          {d.inventory.total > 0 && <InventoryPanel d={d} />}
+          {d.purchases.length > 0 && (
+            <Panel className="order-5" title="Recent groceries" flush action={<PanelLink href="/purchases">All purchases</PanelLink>}>
               <ul className="divide-y">
                 {d.purchases.map((p) => (
                   <li key={p.id}>
@@ -77,18 +92,15 @@ export default async function DashboardPage() {
                   </li>
                 ))}
               </ul>
-            )}
-          </Panel>
+            </Panel>
+          )}
         </div>
         <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
-          <TodayPanel d={d} />
-          <Panel className="order-4" title="Where the money went" description={formatMonth(d.month)} action={<PanelLink href="/reports">Reports</PanelLink>}>
-            {d.categories.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No shared spending recorded this month.</p>
-            ) : (
+          {d.categories.length > 0 && (
+            <Panel className="order-4" title="Where the money went" description={formatMonth(d.month)} action={<PanelLink href="/reports">Reports</PanelLink>}>
               <BarList rows={topCategories(d.categories).map(({ key, ...c }) => ({ ...c, ...categoryStyle(key), value: formatPaise(c.amount) }))} />
-            )}
-          </Panel>
+            </Panel>
+          )}
           <Panel className="order-6" title="Recent activity" flush action={<PanelLink href="/notifications?view=activity">All activity</PanelLink>}>
             <ul className="divide-y">
               {d.activity.map((a) => (
@@ -105,6 +117,126 @@ export default async function DashboardPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/** What is left to set up. Each step disappears once done, and the list can be closed. */
+function SetupPanel({ setup }: { setup: House["setup"] }) {
+  const steps = [
+    { done: setup.rent, href: "/rent?open=rent", ...categoryStyle("RENT"), title: "House rent", text: "Get reminded before it is due and see every month you paid" },
+    { done: setup.electricity, href: "/electricity?open=reading", ...categoryStyle("ELECTRICITY"), title: "Electricity", text: "Note the meter to see units used and the next bill" },
+    { done: setup.maid, href: "/maid?open=staff", ...categoryStyle("SALARY"), title: "Your maid", text: "Mark morning and evening, and work out the salary" },
+    { done: setup.meals, href: "/meals", ...categoryStyle("DINNER"), title: "Cooking", text: "Choose what to cook and send the list on WhatsApp" },
+    { done: setup.deliveries, href: "/deliveries", ...categoryStyle("MILK"), title: "Milk, water and newspaper", text: "Count what came and pay the right amount" },
+    { done: setup.bills, href: "/bills?open=schedule", ...categoryStyle("INTERNET"), title: "Wi-Fi and other bills", text: "Add them once, and each one appears before it is due" },
+    { done: setup.members, href: "/settings#members", icon: UserPlus, hue: "blue" as const, title: "The person you live with", text: "Invite them, so both of you see and update the same things" },
+  ];
+  const left = steps.filter((s) => !s.done);
+  if (left.length === 0) return null;
+  return (
+    <Panel
+      title="Set up your home"
+      description={left.length === steps.length ? "Start with any of these. Skip what you do not need." : `${steps.length - left.length} of ${steps.length} done. Skip what you do not need.`}
+      flush
+      action={<ActionButton size="sm" variant="ghost" action={setSetupHidden} input={{ hidden: true }} successMessage="Hidden. You can bring it back in Settings.">Hide</ActionButton>}
+    >
+      <ul className="divide-y">
+        {left.map(({ href, icon, hue, title, text }) => (
+          <li key={title}>
+            <Link href={href} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/60 sm:px-5">
+              <IconTile icon={icon} hue={hue} />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{title}</span>
+                <span className="block text-[0.82rem] text-muted-foreground">{text}</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+type Tile = { href: string; icon: LucideIcon; hue: Hue; label: string; value: string; hint?: string; tone?: "good" | "warn" | "bad" };
+
+/** One line on how each part of the house stands. Parts nobody has set up are left out. */
+function houseTiles(d: DashboardData, house: House): Tile[] {
+  const tiles: Tile[] = [];
+  const dueText = (date: string) => (date < d.today ? `overdue since ${formatDayMonth(date)}` : `due ${relativeDay(date, d.today)}`);
+  const due = (date: string) => dueText(date).replace(/^./, (c) => c.toUpperCase());
+  const { rent, electricity: power, chores } = house;
+
+  if (rent) {
+    const { next, paidOn } = rent;
+    const late = next && next.dueDate < d.today;
+    tiles.push({
+      href: "/rent", ...categoryStyle("RENT"), label: "Rent",
+      ...(next && (late || !paidOn)
+        ? { value: formatPaise(next.amount), hint: due(next.dueDate), tone: late ? ("bad" as const) : diffDays(d.today, next.dueDate) <= 3 ? ("warn" as const) : undefined }
+        : { value: paidOn ? "Paid" : "Up to date", hint: next ? `Next on ${formatDayMonth(next.dueDate)}` : undefined, tone: "good" as const }),
+    });
+  }
+  if (house.setup.electricity) {
+    const { estimate, due: bill, measured, last } = power;
+    const about = estimate?.projectedAmount != null ? `About ${formatPaise(Math.round(estimate.projectedAmount / 100) * 100)} next bill` : undefined;
+    const soon = bill && diffDays(d.today, bill.dueDate) <= 7;
+    tiles.push({
+      href: "/electricity", ...categoryStyle("ELECTRICITY"), label: "Electricity",
+      ...(bill && (soon || !measured)
+        ? { value: `${bill.estimated ? "About " : ""}${formatPaise(bill.amount)}`, hint: due(bill.dueDate), tone: bill.dueDate < d.today ? ("bad" as const) : soon ? ("warn" as const) : undefined }
+        : measured && estimate
+          ? { value: `${Math.round(estimate.units / 100)} units`, hint: about ?? `Since ${formatDayMonth(estimate.since)}` }
+          : { value: "Note the meter", hint: last ? `Last bill was ${Math.round(last.units / 100)} units` : "One more reading to see your use" }),
+    });
+  }
+  if (d.staff[0]) {
+    const [{ name, marks, presentDays, off }] = d.staff;
+    const one = marks.MORNING ?? marks.EVENING;
+    const value = !one ? (off ? "Day off" : "Not marked") : marks.MORNING === marks.EVENING ? ATTENDANCE[one] : `${marks.MORNING ? "Morning" : "Evening"} ${ATTENDANCE[one].toLowerCase()}`;
+    tiles.push({
+      href: "/maid", ...categoryStyle("SALARY"), label: d.staff.length > 1 ? "Maid" : name, value: marks.MORNING && marks.EVENING && marks.MORNING !== marks.EVENING ? "Came once" : value,
+      hint: `${formatDays(presentDays)} ${presentDays > 0 && presentDays <= 1 ? "day" : "days"} this month`, tone: one || off ? undefined : "warn",
+    });
+  }
+  if (house.setup.meals) {
+    const next = d.meals.find((m) => !m.cooked);
+    tiles.push({ href: d.staff.length ? "/maid" : "/meals", ...categoryStyle("DINNER"), label: "Cooking", value: next ? next.dishes.map((x) => x.name).join(", ") : d.meals.length ? "All cooked" : "Nothing planned", hint: next ? MEAL_TYPES[next.mealType] : d.meals.length ? "for today" : "Choose today’s dishes" });
+  }
+  if (house.deliveries.length || house.deliveryDue.length) {
+    const owed = house.deliveryDue.reduce((sum, x) => sum + x.left, 0);
+    tiles.push({
+      href: owed ? `/deliveries?month=${house.deliveryDue[0].month}` : "/deliveries", ...categoryStyle("MILK"), label: "Deliveries",
+      ...(owed ? { value: formatPaise(Math.round(owed / 100) * 100), hint: `To pay for ${formatMonth(house.deliveryDue[0].month)}`, tone: "warn" as const } : { value: formatPaise(house.deliverySoFar), hint: `${house.deliveries.map((x) => x.name).join(", ")} this month` }),
+    });
+  }
+  if (chores.length) {
+    const now = chores.filter((c) => c.due);
+    tiles.push({ href: "/chores", icon: ListChecks, hue: "green", label: "Chores", ...(now.length ? { value: `${now.length} to do`, hint: now[0].title, tone: now.some((c) => c.nextDue < d.today) ? ("warn" as const) : undefined } : { value: "All done", hint: `${chores[0].title} ${relativeDay(chores[0].nextDue, d.today)}`, tone: "good" as const }) });
+  }
+  if (house.setup.bills) {
+    const next = d.bills.find((b) => b.type !== "RENT" && b.type !== "ELECTRICITY");
+    tiles.push({ href: "/bills", ...categoryStyle("INTERNET"), icon: ReceiptText, label: "Other bills", ...(next ? { value: formatPaise(next.amount), hint: `${next.title}, ${dueText(next.dueDate)}`, tone: next.overdue ? ("bad" as const) : undefined } : { value: "Nothing due", hint: "in the next 30 days", tone: "good" as const }) });
+  }
+  if (d.inventory.total) {
+    const buy = [...d.inventory.out, ...d.inventory.low];
+    tiles.push({ href: buy.length ? "/inventory?status=low" : "/inventory", icon: Boxes, hue: "cyan", label: "Kitchen", ...(buy.length ? { value: `${buy.length} to buy`, hint: buy.map((i) => i.name).join(", ") } : { value: "Well stocked", hint: `${d.inventory.total} items`, tone: "good" as const }) });
+  }
+  return tiles;
+}
+
+const TILE_TONE = { good: "text-ink-green", warn: "text-warning", bad: "text-destructive" };
+
+function HouseTile({ href, icon, hue, label, value, hint, tone }: Tile) {
+  return (
+    <Link href={href} className="flex min-w-0 flex-col rounded-xl border bg-card p-3.5 shadow-card outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50">
+      <span className="flex items-center gap-2.5">
+        <IconTile icon={icon} hue={hue} />
+        <span className="min-w-0 truncate text-[0.82rem] text-muted-foreground">{label}</span>
+      </span>
+      <span className={cn("mt-2.5 line-clamp-2 leading-snug font-semibold tabular-nums sm:text-[1.05rem]", tone && TILE_TONE[tone])}>{value}</span>
+      {hint && <span className="mt-0.5 line-clamp-2 text-[0.78rem] text-muted-foreground">{hint}</span>}
+    </Link>
   );
 }
 
@@ -202,25 +334,26 @@ function BalancePanel({ d, members }: { d: DashboardData; members: { id: string;
 type AttentionItem = { key: string; style: { icon: LucideIcon; hue: Hue }; title: string; detail: string; href: string; tag?: { tone: Tone; label: string } };
 
 /** One prioritised list instead of a card per module: overdue first, then what is coming up. */
-function attentionItems(d: DashboardData): AttentionItem[] {
+function attentionItems(d: DashboardData, house: House): AttentionItem[] {
   const dueTag = (date: string): AttentionItem["tag"] => {
     if (date < d.today) return { tone: "bad", label: "Overdue" };
     const when = relativeDay(date, d.today);
     return { tone: date === d.today ? "warn" : "neutral", label: when[0].toUpperCase() + when.slice(1) };
   };
   const dated = [
-    ...d.bills.map((b) => ({ date: b.dueDate, item: { key: b.id, style: categoryStyle(b.type), title: b.title, detail: `${formatPaise(b.amount)}${b.estimated ? " estimated" : ""}, due ${formatDate(b.dueDate)}`, href: b.type === "RENT" ? "/rent" : "/bills", tag: dueTag(b.dueDate) } })),
+    ...d.bills.map((b) => ({ date: b.dueDate, item: { key: b.id, style: categoryStyle(b.type), title: b.title, detail: `${formatPaise(b.amount)}${b.estimated ? " estimated" : ""}, due ${formatDate(b.dueDate)}`, href: b.type === "RENT" ? "/rent" : b.type === "ELECTRICITY" ? "/electricity" : "/bills", tag: dueTag(b.dueDate) } })),
     ...d.salaries.map((s) => ({ date: s.dueDate, item: { key: `${s.staffId}${s.month}`, style: categoryStyle("SALARY"), title: `${s.name}’s salary`, detail: `${formatPaise(s.outstanding)} for ${formatMonth(s.month)}`, href: `/maid?staff=${s.staffId}&month=${s.month}`, tag: dueTag(s.dueDate) } })),
+    ...house.deliveryDue.map((x) => ({ date: x.dueDate, item: { key: x.id + x.month, style: deliveryStyle(x.kind), title: `${x.name}, ${formatMonth(x.month)}`, detail: `${formatPaise(x.left)} to pay`, href: `/deliveries?month=${x.month}`, tag: dueTag(x.dueDate) } })),
     ...d.tasks.map((t) => ({ date: t.expectedDate ?? "9999-12-31", item: { key: t.id, style: taskStyle(t.category), title: t.title, detail: [t.assignedTo ? `Assigned to ${t.assignedTo.name}` : "Maintenance", t.expectedDate && `by ${formatDate(t.expectedDate)}`].filter(Boolean).join(", "), href: `/maintenance?open=${t.id}`, tag: t.expectedDate ? dueTag(t.expectedDate) : t.priority === "URGENT" || t.priority === "HIGH" ? { tone: "warn" as const, label: t.priority === "URGENT" ? "Urgent" : "High" } : undefined } })),
   ];
   return dated.sort((a, b) => a.date.localeCompare(b.date)).map((x) => x.item);
 }
 
-function AttentionPanel({ d }: { d: DashboardData }) {
-  const items = attentionItems(d);
+function AttentionPanel({ d, house }: { d: DashboardData; house: House }) {
+  const items = attentionItems(d, house);
   const shown = items.slice(0, 6);
   return (
-    <Panel className="order-1" title="Needs attention" description="Bills, salary and maintenance, soonest first" flush>
+    <Panel title="Needs attention" description="Bills, salary and repairs, soonest first" flush>
       {items.length === 0 ? (
         <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">Nothing is due in the next 30 days.</p>
       ) : (
@@ -244,18 +377,19 @@ function AttentionPanel({ d }: { d: DashboardData }) {
   );
 }
 
-function TodayPanel({ d }: { d: DashboardData }) {
+function TodayPanel({ d, house }: { d: DashboardData; house: House }) {
+  const chores = house.chores.filter((c) => c.due);
   return (
-    <Panel className="order-2" title="Today at home" flush>
+    <Panel title="Today at home" flush>
       <div className="divide-y">
         {d.staff.map((s) => (
           <div key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
             <IconTile {...categoryStyle("SALARY")} />
             <p className="min-w-0 flex-1 basis-40">
               <span className="font-medium">{s.name}</span>
-              <span className="block text-[0.82rem] text-muted-foreground">{s.status ? ATTENDANCE[s.status] : "Attendance not marked"}</span>
+              <span className="block text-[0.82rem] text-muted-foreground">{s.marks.MORNING || s.marks.EVENING ? describeDay(s.marks) : "Attendance not marked"}</span>
             </p>
-            {s.joined && <AttendanceButtons staffId={s.id} date={d.today} status={s.status} compact />}
+            {s.joined && <AttendanceButtons staffId={s.id} date={d.today} marks={s.marks} visitsPerDay={s.visitsPerDay} />}
           </div>
         ))}
         {d.staff.length === 0 && (
@@ -272,6 +406,34 @@ function TodayPanel({ d }: { d: DashboardData }) {
           </Link>
         ))}
         {d.meals.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">No meals planned. <Link href="/meals" className="font-medium text-primary hover:underline">Plan today</Link></p>}
+        {house.deliveries.flatMap((x) => {
+          const day = x.today;
+          if (!day || (!day.usual && !day.quantity)) return [];
+          const missed = day.quantity === 0;
+          return [
+            <div key={x.id} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+              <IconTile {...deliveryStyle(x.kind)} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{x.name}</span>
+                <span className="block text-[0.82rem] text-muted-foreground">{missed ? "Nothing came today" : formatDelivered(day.quantity, x.unitName)}</span>
+              </span>
+              {day.usual > 0 && (missed || day.quantity === day.usual) && (
+                <ActionButton size="sm" variant={missed ? "ghost" : "outline"} action={setDeliveryDays} input={{ deliveryId: x.id, from: d.today, ...(!missed && { quantity: "0" }) }} aria-label={missed ? `${x.name} did come` : `${x.name} did not come`}>{missed ? "Undo" : "Did not come"}</ActionButton>
+              )}
+            </div>,
+          ];
+        })}
+        {chores.slice(0, 4).map((c) => (
+          <div key={c.id} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+            <IconTile icon={ListChecks} hue="green" />
+            <Link href="/chores" className="min-w-0 flex-1 hover:underline">
+              <span className="block truncate font-medium">{c.title}</span>
+              <span className="block truncate text-[0.82rem] text-muted-foreground">{[c.assignedTo ? (c.takeTurns ? `${c.assignedTo.name}’s turn` : c.assignedTo.name) : "Whoever is free", c.nextDue < d.today && `since ${formatDayMonth(c.nextDue)}`].filter(Boolean).join(", ")}</span>
+            </Link>
+            <ActionButton size="sm" variant="outline" action={completeChore} input={{ id: c.id, due: c.nextDue }} successMessage="Done. Nice work." aria-label={`Mark ${c.title} as done`}><Check /> Done</ActionButton>
+          </div>
+        ))}
+        {chores.length > 4 && <p className="px-4 py-2.5 text-[0.82rem] sm:px-5"><Link href="/chores" className="text-primary hover:underline">{chores.length - 4} more chores</Link></p>}
         {d.missing.length > 0 && (
           <p className="flex items-start gap-3 px-4 py-3 text-sm text-warning sm:px-5">
             <ShoppingBasket className="mt-0.5 size-4.5 shrink-0" aria-hidden />

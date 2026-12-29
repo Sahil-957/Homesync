@@ -1,6 +1,6 @@
 import {
-  Apple, Bath, Bean, Bug, Car, Carrot, Coffee, Cookie, CupSoda, Droplets, FlameKindling, Flame, Hammer, KeyRound, Milk, Package, Paintbrush, ReceiptText,
-  ShoppingBasket, Soup, SprayCan, Tag, Tv, UserRoundCheck, UtensilsCrossed, WashingMachine, Wheat, Wifi, Wrench, Zap, type LucideIcon,
+  Apple, Bath, Bean, Bug, Car, Carrot, Coffee, Cookie, CupSoda, Droplets, FlameKindling, Flame, Hammer, KeyRound, Milk, Newspaper, Package, Paintbrush, ReceiptText,
+  Shirt, ShoppingBasket, Soup, SprayCan, Tag, Truck, Tv, UserRoundCheck, UtensilsCrossed, WashingMachine, Wheat, Wifi, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Hue } from "./hues";
 
@@ -41,6 +41,12 @@ const STYLES: Record<string, Style> = {
   PAINTING: { icon: Paintbrush, hue: "pink" },
   PEST_CONTROL: { icon: Bug, hue: "green" },
 
+  MILK: { icon: Milk, hue: "blue" },
+  NEWSPAPER: { icon: Newspaper, hue: "slate" },
+  TIFFIN: { icon: Soup, hue: "orange" },
+  LAUNDRY: { icon: Shirt, hue: "violet" },
+  DELIVERY: { icon: Truck, hue: "blue" },
+
   BREAKFAST: { icon: Coffee, hue: "orange" },
   LUNCH: { icon: Soup, hue: "green" },
   DINNER: { icon: UtensilsCrossed, hue: "violet" },
@@ -49,6 +55,8 @@ const STYLES: Record<string, Style> = {
 /** Categories people add themselves have no key and get a plain tag. */
 export const categoryStyle = (key: string | null | undefined): Style => (key && STYLES[key]) || { icon: Tag, hue: "slate" };
 export const taskStyle = (category: string): Style => categoryStyle(category === "OTHER" ? "MAINTENANCE" : category);
+
+export const deliveryStyle = (kind: string): Style => categoryStyle(kind === "OTHER" ? "DELIVERY" : kind);
 
 export const DOCUMENT_HUES: Record<string, Hue> = {
   RENT_AGREEMENT: "violet",

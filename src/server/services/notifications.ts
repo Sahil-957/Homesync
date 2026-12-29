@@ -5,6 +5,9 @@ import type { Ctx } from "@/server/context";
 import { db, transaction } from "@/server/db";
 import { generateBills } from "@/server/services/bills";
 import { getBudgetStatus } from "@/server/services/budgets";
+import { listChores } from "@/server/services/chores";
+import { listDeliveryDue } from "@/server/services/deliveries";
+import { getElectricity } from "@/server/services/electricity";
 import { listItems } from "@/server/services/inventory";
 import { notify, type NotificationInput } from "@/server/services/notify";
 import { listSalaryDue } from "@/server/services/staff";
@@ -41,7 +44,7 @@ async function collectReminders(householdId: string, today: string): Promise<Not
   const week = startOfWeek(today);
   const list: NotificationInput[] = [];
 
-  const [bills, items, salaries, assets, tasks, budget] = await Promise.all([
+  const [bills, items, salaries, assets, tasks, budget, chores, deliveries, rents, electricity] = await Promise.all([
     db.billPayment.findMany({
       where: { householdId, status: "PENDING", dueDate: { lte: toDbDate(addDays(today, settings.billReminderDays)) } },
       orderBy: { dueDate: "asc" },
@@ -59,6 +62,10 @@ async function collectReminders(householdId: string, today: string): Promise<Not
       where: { householdId, status: { in: ["PENDING", "IN_PROGRESS"] }, expectedDate: { lte: toDbDate(addDays(today, 1)) } },
     }),
     getBudgetStatus(ctx, monthOf(today)),
+    listChores(ctx, today),
+    listDeliveryDue(ctx, today),
+    db.rentRecord.findMany({ where: { householdId, active: true, endDate: { gte: toDbDate(today), lte: toDbDate(addDays(today, 60)) } } }),
+    getElectricity(ctx, today),
   ]);
 
   for (const bill of bills) {
@@ -134,6 +141,61 @@ async function collectReminders(householdId: string, today: string): Promise<Not
       body: `Expected by ${formatDate(due)}.`,
       href: "/maintenance",
       dedupeKey: `task:${task.id}:${due < today ? `late:${week}` : due}`,
+    });
+  }
+
+  for (const chore of chores.filter((c) => c.due)) {
+    list.push({
+      type: "GENERAL",
+      title: chore.nextDue < today ? `“${chore.title}” is still to be done` : `“${chore.title}” is due today`,
+      body: chore.assignedTo ? `It is ${chore.assignedTo.name}’s turn.` : "Whoever is free can do it.",
+      href: "/chores",
+      dedupeKey: `chore:${chore.id}:${chore.nextDue}${chore.nextDue < today ? `:late:${week}` : ""}`,
+      onlyMemberId: chore.assignedTo?.id,
+    });
+  }
+
+  for (const d of deliveries) {
+    list.push({
+      type: "GENERAL",
+      title: `${d.name} for ${formatMonth(d.month)} is not paid yet`,
+      body: `${formatPaise(d.left)} to pay.`,
+      href: `/deliveries?month=${d.month}`,
+      dedupeKey: `delivery:${d.id}:${d.month}:${d.dueDate < today ? `late:${week}` : "due"}`,
+    });
+  }
+
+  for (const rent of rents) {
+    const end = toISO(rent.endDate)!;
+    const days = diffDays(today, end);
+    list.push({
+      type: "GENERAL",
+      title: `Your rent agreement ends ${relativeDay(end, today)}`,
+      body: `${rent.propertyName}, until ${formatDate(end)}. Renew it or plan the move.`,
+      href: "/rent",
+      dedupeKey: `rent-end:${rent.id}:${end}:${days <= 7 ? 7 : days <= 30 ? 30 : 60}`,
+    });
+  }
+
+  // Only for homes that note the meter. Others are left alone.
+  const noted = electricity.lastNoted;
+  if (noted && diffDays(noted.date, today) >= 7) {
+    list.push({
+      type: "GENERAL",
+      title: "Note the electricity meter",
+      body: `Last noted on ${formatDate(noted.date)}. A reading every week keeps the estimate close.`,
+      href: "/electricity?open=reading",
+      dedupeKey: `meter:${week}`,
+    });
+  }
+  const { estimate, last, measured } = electricity;
+  if (measured && last && estimate?.projectedUnits && estimate.days >= 7 && estimate.projectedUnits > last.units * 1.25) {
+    list.push({
+      type: "GENERAL",
+      title: "Electricity use is higher than last time",
+      body: `Heading for ${Math.round(estimate.projectedUnits / 100)} units${estimate.projectedAmount ? ` and about ${formatPaise(Math.round(estimate.projectedAmount / 100) * 100)}` : ""}. The last bill was ${Math.round(last.units / 100)} units.`,
+      href: "/electricity",
+      dedupeKey: `electricity-high:${estimate.since}`,
     });
   }
 

@@ -1,14 +1,17 @@
 import type { Metadata } from "next";
-import { FileText, KeyRound, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { Check, FileText, KeyRound, Plus, Trash2 } from "lucide-react";
+import { cn } from "cn";
+import { ContactButtons } from "@/components/app/contact-buttons";
 import { EmptyState, Figure, FigureStrip, PageHeader, Panel, Pill } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
-import { formatDate, relativeDay, todayISO } from "@/lib/dates";
+import { diffDays, formatDate, formatMonth, monthOf, relativeDay, todayISO } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { undoBillPayment, voidDeposit } from "@/server/actions/money";
 import { requirePageCtx } from "@/server/context";
 import { listBills } from "@/server/services/bills";
-import { listRentRecords } from "@/server/services/rent";
+import { listRentRecords, rentYear, type RentMonth } from "@/server/services/rent";
 import { PayBillDialog } from "../bills/bill-dialogs";
 import { DepositDialog, EndRentDialog, RentDialog } from "./rent-dialogs";
 
@@ -17,14 +20,17 @@ export const metadata: Metadata = { title: "Rent" };
 export default async function RentPage() {
   const ctx = await requirePageCtx();
   const today = todayISO();
-  const [records, pending, paid] = await Promise.all([
+  const [records, pending, paid, year] = await Promise.all([
     listRentRecords(ctx),
     listBills(ctx, { status: "PENDING", type: "RENT" }, today),
     listBills(ctx, { status: "PAID", type: "RENT" }, today),
+    rentYear(ctx, today),
   ]);
   const current = records.find((r) => r.active);
   const people = { members: ctx.members, me: ctx.memberId, today };
   const next = pending[0];
+  const daysLeft = current?.endDate ? diffDays(today, current.endDate) : null;
+  const ending = daysLeft !== null && daysLeft <= 60;
 
   return (
     <>
@@ -35,7 +41,7 @@ export default async function RentPage() {
             <RentDialog rent={current} today={today} trigger={<Button variant="outline">Edit agreement</Button>} />
           </>
         ) : (
-          <RentDialog today={today} trigger={<Button><Plus /> Set up rent</Button>} />
+          <RentDialog today={today} param="rent" trigger={<Button><Plus /> Set up rent</Button>} />
         )}
       </PageHeader>
 
@@ -56,12 +62,12 @@ export default async function RentPage() {
               tone={next?.overdue ? "bad" : undefined}
             />
             <Figure label="Deposit with landlord" value={formatPaise(current.depositHeld)} />
-            <Figure label="Agreement" value={current.endDate ? `Until ${formatDate(current.endDate)}` : "No end date"} hint={`From ${formatDate(current.startDate)}`} />
+            <Figure label="Agreement" value={current.endDate ? `Until ${formatDate(current.endDate)}` : "No end date"} hint={ending ? (daysLeft < 0 ? "It has ended. Renew it here." : `Ends ${relativeDay(current.endDate!, today)}`) : `From ${formatDate(current.startDate)}`} tone={ending ? "warn" : undefined} />
           </FigureStrip>
           {(current.landlordName || current.landlordContact || current.documents.length > 0 || current.notes) && (
             <Panel title="Agreement details">
               <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-[auto_1fr] [&_dt]:text-muted-foreground">
-                {current.landlordName && (<><dt>Landlord</dt><dd>{[current.landlordName, current.landlordContact].filter(Boolean).join(", ")}</dd></>)}
+                {current.landlordName && (<><dt>Landlord</dt><dd className="flex flex-wrap items-center gap-3"><span>{[current.landlordName, current.landlordContact].filter(Boolean).join(", ")}</span><ContactButtons name={current.landlordName} phone={current.landlordContact} /></dd></>)}
                 {current.notes && (<><dt>Notes</dt><dd className="whitespace-pre-wrap">{current.notes}</dd></>)}
                 {current.documents.length > 0 && (
                   <>
@@ -97,6 +103,8 @@ export default async function RentPage() {
         </Panel>
       )}
 
+      {year.some((m) => m.state !== "NONE") && <RentYear year={year} today={today} />}
+
       {records.map((r) => (
         <Panel
           key={r.id}
@@ -130,19 +138,49 @@ export default async function RentPage() {
         <Panel title="Payment history" flush>
           <ul className="divide-y">
             {paid.map((b) => (
-              <li key={b.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-                <div className="min-w-0 flex-1">
+              <li key={b.id} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
+                <div className="min-w-0 flex-1 basis-40">
                   <p className="font-medium">Due {formatDate(b.dueDate)}</p>
                   <p className="text-[0.82rem] text-muted-foreground">Paid {formatDate(b.paidDate)} by {b.paidBy}</p>
                 </div>
                 {b.paidDate! > b.dueDate && <Pill tone="warn">Paid late</Pill>}
                 <p className="font-semibold tabular-nums">{formatPaise(b.amount)}</p>
-                <ActionButton size="sm" variant="ghost" action={undoBillPayment} input={{ id: b.id }} successMessage="Payment undone" confirm={{ title: "Undo this rent payment?", body: "It goes back to unpaid, and its expense is removed from balances.", label: "Undo payment" }}>Undo</ActionButton>
+                <span className="flex gap-1">
+                  <ActionButton size="sm" variant="ghost" action={undoBillPayment} input={{ id: b.id }} successMessage="Payment undone" confirm={{ title: "Undo this rent payment?", body: "It goes back to unpaid, and its expense is removed from balances.", label: "Undo payment" }}>Undo</ActionButton>
+                  <Button asChild size="sm" variant="outline"><Link href={`/rent/receipt/${b.id}`}>Receipt</Link></Button>
+                </span>
               </li>
             ))}
           </ul>
         </Panel>
       )}
     </>
+  );
+}
+
+const MONTH_STYLE: Record<RentMonth["state"], string> = {
+  PAID: "bg-tint-green text-ink-green",
+  DUE: "bg-tint-blue text-ink-blue",
+  OVERDUE: "bg-danger-soft text-danger-soft-foreground",
+  NONE: "bg-muted text-muted-foreground",
+};
+
+/** Twelve months at a glance, so a missed one cannot hide in a list. */
+function RentYear({ year, today }: { year: RentMonth[]; today: string }) {
+  const paid = year.filter((m) => m.state === "PAID");
+  return (
+    <Panel title="Month by month" description={`${formatPaise(paid.reduce((sum, m) => sum + m.amount, 0))} paid in these 12 months`}>
+      <ol className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-12">
+        {year.map((m) => {
+          const word = { PAID: m.late ? "Paid late" : "Paid", DUE: "Due", OVERDUE: "Overdue", NONE: "–" }[m.state];
+          return (
+            <li key={m.month} title={m.dueDate ? `Due ${formatDate(m.dueDate)}${m.paidDate ? `, paid ${formatDate(m.paidDate)}` : ""}` : undefined} className={cn("flex h-14 flex-col items-center justify-center rounded-lg border border-transparent text-center", MONTH_STYLE[m.state], m.month === monthOf(today) && "border-primary")}>
+              <span className="text-[0.82rem] font-medium">{formatMonth(m.month).slice(0, 3)}{m.month.endsWith("-01") && <span className="font-normal"> ’{m.month.slice(2, 4)}</span>}</span>
+              <span className="flex items-center gap-0.5 text-[0.7rem]">{m.state === "PAID" && <Check className="size-3" aria-hidden />}{word}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </Panel>
   );
 }

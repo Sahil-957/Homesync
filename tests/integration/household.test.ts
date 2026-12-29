@@ -7,7 +7,7 @@ import { acceptInvite } from "@/server/services/households";
 import { createInvite } from "@/server/services/invites";
 import * as maintenance from "@/server/services/maintenance";
 import * as meals from "@/server/services/meals";
-import { householdReport } from "@/server/services/reports";
+import { exportRows, householdReport } from "@/server/services/reports";
 import { addMissingIngredients, getShoppingList } from "@/server/services/shopping";
 import * as staff from "@/server/services/staff";
 import { readLocalSigned } from "@/server/storage";
@@ -24,7 +24,8 @@ describe("maid", () => {
   const lastMonth = shiftMonth(monthOf(today), -1);
   const hire = async (extra: Record<string, unknown> = {}) =>
     (await staff.saveStaff(w.a, undefined, staff.staffSchema.parse({ name: "Lakshmi", monthlySalary: "6000", joiningDate: monthStart(shiftMonth(lastMonth, -2)), salaryDueDay: "5", deductionMode: "NONE", ...extra }))).id;
-  const mark = (staffId: string, date: string, status?: string) => staff.markAttendance(w.b, staff.attendanceSchema.parse({ staffId, date, status }));
+  const markVisits = (staffId: string, date: string, visits: Record<string, string | null>, notes?: string) => staff.markAttendance(w.b, staff.attendanceSchema.parse({ staffId, date, visits, notes }));
+  const mark = (staffId: string, date: string, status: string | null = null) => markVisits(staffId, date, { MORNING: status, EVENING: status });
   const pay = (staffId: string, amount: string) =>
     staff.paySalary(w.a, staff.salaryPaymentSchema.parse({ staffId, month: lastMonth, amount, date: today, paidById: w.a.memberId, paymentMethod: "CASH", split: split() }));
 
@@ -55,10 +56,41 @@ describe("maid", () => {
     const id = await hire();
     await mark(id, today, "PRESENT");
     await mark(id, today, "LEAVE");
-    expect(await db.staffAttendance.count({ where: { staffId: id } })).toBe(1);
+    expect(await db.staffAttendance.count({ where: { staffId: id } })).toBe(2);
     await mark(id, today);
     expect(await db.staffAttendance.count({ where: { staffId: id } })).toBe(0);
     await expect(mark(id, addDays(today, 1), "PRESENT")).rejects.toMatchObject({ code: "FUTURE_DATE" });
+    await expect(markVisits(id, addDays(today, 1), { MORNING: "LEAVE", EVENING: "ABSENT" })).rejects.toMatchObject({ code: "FUTURE_DATE" });
+    expect(await db.staffAttendance.count({ where: { staffId: id } })).toBe(0);
+  });
+
+  it("marks the morning and evening visits separately", async () => {
+    const id = await hire({ deductionMode: "PER_DAY", perDayBasis: "FIXED_30" });
+    const day = `${lastMonth}-03`;
+    // Both brothers mark a visit at the same moment, and neither is lost.
+    await Promise.all([markVisits(id, day, { MORNING: "PRESENT" }, "Came late"), markVisits(id, day, { EVENING: "ABSENT" })]);
+    const month = await staff.getStaffMonth(w.a, id, lastMonth);
+    expect(month.days).toEqual([{ date: day, MORNING: "PRESENT", EVENING: "ABSENT", notes: "Came late" }]);
+    expect(month.breakdown).toMatchObject({ present: 0.5, absent: 0.5, deductibleDays: 0.5, deductionPaise: 10000, payablePaise: 590000 });
+
+    const range = { from: monthStart(lastMonth), to: today };
+    expect((await householdReport(w.a, range)).attendance).toEqual([{ staff: "Lakshmi", month: lastMonth, PRESENT: 0.5, ABSENT: 0.5, LEAVE: 0, HOLIDAY: 0 }]);
+    expect((await exportRows(w.a, "attendance", range)).map((row) => row.slice(1, 5))).toEqual([["Name", "Morning", "Evening", "Notes"], ["Lakshmi", "Present", "Absent", "Came late"]]);
+
+    // Clearing one visit leaves the other alone, and saving with no change adds nothing to the history.
+    const lines = () => db.activityLog.findMany({ where: { householdId: w.a.householdId, action: "attendance.marked" }, orderBy: { createdAt: "asc" }, select: { summary: true } });
+    await markVisits(id, day, { MORNING: "PRESENT", EVENING: null }, "Came late");
+    await markVisits(id, day, { MORNING: "PRESENT", EVENING: null }, "Came late");
+    expect((await staff.getStaffMonth(w.a, id, lastMonth)).days).toMatchObject([{ MORNING: "PRESENT", EVENING: null }]);
+    expect((await lines()).slice(2).map((l) => l.summary)).toEqual([expect.stringMatching(/^Cleared Lakshmi’s attendance on 03 .* \(evening\)$/)]);
+  });
+
+  it("asks for two visits a day unless told once", async () => {
+    const twice = await hire();
+    const once = await hire({ visitsPerDay: "1" });
+    const people = new Map((await staff.listStaff(w.a)).map((p) => [p.id, p.visitsPerDay]));
+    expect([people.get(twice), people.get(once)]).toEqual([2, 1]);
+    expect(staff.staffSchema.safeParse({ name: "L", monthlySalary: "1", joiningDate: today, salaryDueDay: "1", deductionMode: "NONE", visitsPerDay: "3" }).success).toBe(false);
   });
 });
 

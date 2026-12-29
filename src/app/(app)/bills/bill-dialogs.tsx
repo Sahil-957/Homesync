@@ -10,19 +10,25 @@ import { Input } from "@/components/ui/input";
 import { BILL_TYPES, FREQUENCIES } from "@/lib/constants";
 import { formatDate } from "@/lib/dates";
 import { paiseToInput } from "@/lib/money";
+import { formatUnits } from "@/lib/units";
 import { payBill, saveBill, saveSchedule } from "@/server/actions/money";
 import type { BillDTO, ScheduleDTO } from "@/server/services/bills";
 
-export function BillDialog({ bill, today, lastReading, trigger, param }: { bill?: BillDTO; today: string; lastReading: number | null; trigger?: ReactNode; param?: string }) {
+export type NotedMeter = { reading: number; date: string } | null;
+type BillProps = { bill?: BillDTO; today: string; lastReading: number | null; noted: NotedMeter };
+
+export function BillDialog({ trigger, param, ...props }: BillProps & { trigger?: ReactNode; param?: string }) {
   return (
-    <FormDialog title={bill ? "Edit bill" : "Add bill"} description={bill ? undefined : "For a one-off bill. If it repeats, set up a recurring bill."} trigger={trigger} param={param}>
-      {(close) => <BillForm bill={bill} today={today} lastReading={lastReading} close={close} />}
+    <FormDialog title={props.bill ? "Edit bill" : "Add bill"} description={props.bill ? undefined : "For a one-off bill. If it repeats, set up a recurring bill."} trigger={trigger} param={param}>
+      {(close) => <BillForm {...props} close={close} />}
     </FormDialog>
   );
 }
 
-function BillForm({ bill, today, lastReading, close }: { bill?: BillDTO; today: string; lastReading: number | null; close: () => void }) {
+function BillForm({ bill, today, lastReading, noted, close }: BillProps & { close: () => void }) {
   const [type, setType] = useState<string>(bill?.type ?? "ELECTRICITY");
+  // The name follows the type until someone writes their own.
+  const [title, setTitle] = useState(bill?.title);
   const [previous, setPrevious] = useState(paiseToInput(bill?.reading?.previous ?? (type === "ELECTRICITY" ? lastReading : null)));
   const [current, setCurrent] = useState(paiseToInput(bill?.reading?.current));
   const units = current ? amountInPaise(current) - amountInPaise(previous) : null;
@@ -36,7 +42,7 @@ function BillForm({ bill, today, lastReading, close }: { bill?: BillDTO; today: 
           <OptionSelect name="type" value={type} onChange={(e) => setType(e.target.value)} options={labelOptions(BILL_TYPES)} />
         </Field>
         <Field name="title" label="Name">
-          <Input name="title" defaultValue={bill?.title} placeholder="Electricity" />
+          <Input name="title" value={title ?? BILL_TYPES[type as keyof typeof BILL_TYPES]} onChange={(e) => setTitle(e.target.value)} />
         </Field>
       </FieldRow>
       {type === "ELECTRICITY" && (
@@ -49,7 +55,11 @@ function BillForm({ bill, today, lastReading, close }: { bill?: BillDTO; today: 
               <QtyInput name={sendReadings ? "currentReading" : undefined} value={current} onChange={(e) => setCurrent(e.target.value)} />
             </Field>
           </FieldRow>
-          {units !== null && units >= 0 && <p className="text-[0.8rem] text-muted-foreground">{units / 100} units used</p>}
+          {units !== null && units >= 0 ? (
+            <p className="text-[0.8rem] text-muted-foreground">{formatUnits(units)} units used</p>
+          ) : (
+            noted && <p className="text-[0.8rem] text-muted-foreground">You noted {formatUnits(noted.reading)} on {formatDate(noted.date)}. Copy the readings printed on the bill.</p>
+          )}
         </div>
       )}
       <Field name="amount" label="Amount" hint={bill?.estimated ? "This is an estimate. Enter the amount on the actual bill." : undefined}>
@@ -118,18 +128,21 @@ function PayBillForm({ bill, members, me, today, close }: { bill: BillDTO; membe
   );
 }
 
-export function ScheduleDialog({ schedule, categories, today, trigger, param }: { schedule?: ScheduleDTO; categories: { id: string; name: string; systemKey: string | null }[]; today: string; trigger?: ReactNode; param?: string }) {
+type ScheduleProps = { schedule?: ScheduleDTO; type?: keyof typeof BILL_TYPES; categories: { id: string; name: string; systemKey: string | null }[]; today: string };
+
+export function ScheduleDialog({ trigger, param, ...props }: ScheduleProps & { trigger?: ReactNode; param?: string }) {
   return (
-    <FormDialog title={schedule ? "Edit recurring bill" : "Set up a recurring bill"} description="HomeSync adds each bill about six weeks before it is due." trigger={trigger} param={param}>
-      {(close) => <ScheduleForm schedule={schedule} categories={categories} today={today} close={close} />}
+    <FormDialog title={props.schedule ? "Edit recurring bill" : "Set up a recurring bill"} description="HomeSync adds each bill about six weeks before it is due." trigger={trigger} param={param}>
+      {(close) => <ScheduleForm {...props} close={close} />}
     </FormDialog>
   );
 }
 
-function ScheduleForm({ schedule, categories, today, close }: { schedule?: ScheduleDTO; categories: { id: string; name: string; systemKey: string | null }[]; today: string; close: () => void }) {
+function ScheduleForm({ schedule, type: initial = "INTERNET", categories, today, close }: ScheduleProps & { close: () => void }) {
   const byKey = (key: string) => categories.find((c) => c.systemKey === key)?.id ?? "";
-  const [type, setType] = useState<string>(schedule?.type ?? "INTERNET");
-  const [categoryId, setCategoryId] = useState(schedule?.category.id ?? byKey("INTERNET"));
+  const [type, setType] = useState<string>(schedule?.type ?? initial);
+  const [name, setName] = useState(schedule?.name);
+  const [categoryId, setCategoryId] = useState(schedule?.category.id ?? byKey(initial));
   const types = Object.fromEntries(Object.entries(BILL_TYPES).filter(([key]) => key !== "RENT"));
   return (
     <ActionForm action={saveSchedule} submitLabel={schedule ? "Save changes" : "Set up bill"} successMessage="Recurring bill saved" onSuccess={close} onCancel={close}>
@@ -147,7 +160,7 @@ function ScheduleForm({ schedule, categories, today, close }: { schedule?: Sched
           />
         </Field>
         <Field name="name" label="Name">
-          <Input name="name" defaultValue={schedule?.name} placeholder="Wi-Fi" />
+          <Input name="name" value={name ?? BILL_TYPES[type as keyof typeof BILL_TYPES]} onChange={(e) => setName(e.target.value)} />
         </Field>
       </FieldRow>
       <FieldRow>

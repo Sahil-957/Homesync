@@ -158,7 +158,8 @@ export async function idempotent<T>(find: () => Promise<T | null>, create: () =>
   try {
     return await create();
   } catch (error) {
-    if (isUniqueViolation(error)) {
+    // The other copy may have been saved while this one waited, and then this one is told “already paid”.
+    if (isUniqueViolation(error) || error instanceof DomainError) {
       const winner = await find();
       if (winner) return winner;
     }
@@ -213,6 +214,7 @@ const LOCKED_MESSAGE: Record<Exclude<ExpenseSource, "MANUAL">, string> = {
   BILL: "the bill",
   SALARY: "the salary payment",
   MAINTENANCE: "the maintenance task",
+  DELIVERY: "the delivery payment",
 };
 
 export async function updateExpense(ctx: Ctx, id: string, input: ExpenseInput): Promise<void> {
@@ -292,6 +294,7 @@ export const expenseInclude = {
   billPayment: { select: { id: true } },
   staffPayment: { select: { staffId: true } },
   maintenanceExpense: { select: { taskId: true } },
+  deliveryPayment: { select: { month: true } },
 } satisfies Prisma.ExpenseInclude;
 
 type ExpenseRow = Prisma.ExpenseGetPayload<{ include: typeof expenseInclude }>;
@@ -305,7 +308,9 @@ export function toExpenseDTO(row: ExpenseRow) {
         ? "/maid"
         : row.maintenanceExpense
           ? `/maintenance?open=${row.maintenanceExpense.taskId}`
-          : null;
+          : row.deliveryPayment
+            ? `/deliveries?month=${toISO(row.deliveryPayment.month).slice(0, 7)}`
+            : null;
   return {
     id: row.id,
     title: row.title,

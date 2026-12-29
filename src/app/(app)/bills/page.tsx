@@ -1,20 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Paperclip, Pencil, Plus, ReceiptText, Repeat, Undo2 } from "lucide-react";
+import { Plus, ReceiptText, Repeat } from "lucide-react";
 import { categoryStyle } from "@/components/app/category-style";
 import { EmptyState, FigureStrip, Figure, IconTile, LinkTabs, PageHeader, Panel, Pill } from "@/components/app/primitives";
 import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
-import { BILL_TYPES, FREQUENCIES, PAYMENT_METHODS } from "@/lib/constants";
-import { addDays, diffDays, formatDate, formatMonth, relativeDay, todayISO } from "@/lib/dates";
+import { FREQUENCIES } from "@/lib/constants";
+import { addDays, formatDate, formatMonth, relativeDay, todayISO } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { oneOf, type SearchParams } from "@/lib/search-params";
-import { cancelBill, reopenBill, setScheduleActive, undoBillPayment } from "@/server/actions/money";
+import { setScheduleActive } from "@/server/actions/money";
 import { requirePageCtx } from "@/server/context";
-import { lastMeterReading, listBills, listSchedules, type BillDTO } from "@/server/services/bills";
+import { lastMeterReading, lastNotedMeter, listBills, listSchedules, type BillDTO } from "@/server/services/bills";
 import { listCategories } from "@/server/services/households";
 import { listSalaryDue } from "@/server/services/staff";
-import { BillDialog, PayBillDialog, ScheduleDialog } from "./bill-dialogs";
+import { BillDialog, ScheduleDialog } from "./bill-dialogs";
+import { BillRow } from "./bill-row";
 
 export const metadata: Metadata = { title: "Bills" };
 
@@ -25,12 +26,13 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
   const [ctx, params] = await Promise.all([requirePageCtx(), searchParams]);
   const view = oneOf(params.view, VIEWS, "due");
   const today = todayISO();
-  const [pending, listed, schedules, categories, reading, salaries] = await Promise.all([
+  const [pending, listed, schedules, categories, reading, noted, salaries] = await Promise.all([
     listBills(ctx, { status: "PENDING" }, today),
     view === "paid" ? listBills(ctx, { status: "PAID" }, today) : view === "skipped" ? listBills(ctx, { status: "CANCELLED" }, today) : [],
     listSchedules(ctx),
     listCategories(ctx.householdId, "EXPENSE"),
     lastMeterReading(ctx),
+    lastNotedMeter(ctx),
     listSalaryDue(ctx, today),
   ]);
   const overdue = pending.filter((b) => b.overdue);
@@ -41,8 +43,8 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
   return (
     <>
       <PageHeader title="Bills" description="Electricity, water, internet, gas and anything else that needs paying.">
-        <ScheduleDialog categories={categories} today={today} trigger={<Button variant="outline"><Repeat /> Recurring bill</Button>} />
-        <BillDialog today={today} lastReading={reading} param="bill" trigger={<Button><Plus /> Add bill</Button>} />
+        <ScheduleDialog categories={categories} today={today} param="schedule" trigger={<Button variant="outline"><Repeat /> Recurring bill</Button>} />
+        <BillDialog today={today} lastReading={reading} noted={noted} param="bill" trigger={<Button><Plus /> Add bill</Button>} />
       </PageHeader>
 
       <FigureStrip>
@@ -120,48 +122,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
             </EmptyState>
           ) : (
             <ul className="divide-y">
-              {bills.map((b) => (
-                <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
-                  <IconTile {...categoryStyle(b.type)} />
-                  <div className="min-w-0 flex-1 basis-32 sm:basis-52">
-                    <p className="flex items-center gap-1.5 font-medium">
-                      <span className="truncate">{b.title}</span>
-                      {b.recurring && <Repeat className="size-3.5 shrink-0 text-muted-foreground" aria-label="Recurring" />}
-                      {b.documents.map((d) => (
-                        <a key={d.id} href={`/api/files/${d.versionId}`} target="_blank" rel="noreferrer" aria-label={`Open ${d.name}`} className="text-primary"><Paperclip className="size-3.5" /></a>
-                      ))}
-                    </p>
-                    <p className="text-[0.82rem] text-muted-foreground">
-                      {b.status === "PAID"
-                        ? `Paid ${formatDate(b.paidDate)} by ${b.paidBy}${b.paymentMethod ? `, ${PAYMENT_METHODS[b.paymentMethod]}` : ""}`
-                        : `${BILL_TYPES[b.type]}, due ${formatDate(b.dueDate)}${b.status === "PENDING" ? `, ${relativeDay(b.dueDate, today)}` : ""}`}
-                      {b.reading && ` · ${b.reading.units / 100} units`}
-                    </p>
-                  </div>
-                  {b.overdue && <Pill tone="bad" className="order-last sm:order-none">Overdue</Pill>}
-                  <p className="text-right font-semibold tabular-nums">
-                    {formatPaise(b.amount)}
-                    {b.estimated && b.status !== "PAID" && <span className="block text-[0.75rem] font-normal text-muted-foreground">estimate</span>}
-                  </p>
-                  <div className="order-last ml-auto flex items-center gap-1 sm:order-none sm:ml-0">
-                    {b.status === "PENDING" && (
-                      <>
-                        <ActionButton size="sm" variant="ghost" action={cancelBill} input={{ id: b.id }} successMessage="Bill skipped" confirm={{ title: `Skip ${b.title}?`, body: `The bill due ${formatDate(b.dueDate)} moves to Skipped and stops sending reminders. You can reopen it.`, label: "Skip bill" }}>
-                          Skip
-                        </ActionButton>
-                        <BillDialog bill={b} today={today} lastReading={reading} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Edit ${b.title}`}><Pencil /></Button>} />
-                        <PayBillDialog bill={b} {...people} trigger={<Button size="sm" variant={b.overdue || diffDays(today, b.dueDate) <= 7 ? "default" : "outline"}>Pay</Button>} />
-                      </>
-                    )}
-                    {b.status === "PAID" && (
-                      <ActionButton size="sm" variant="ghost" action={undoBillPayment} input={{ id: b.id }} successMessage="Payment undone" confirm={{ title: "Undo this payment?", body: `${b.title} goes back to unpaid, and its ${formatPaise(b.amount)} expense is removed from balances.`, label: "Undo payment" }}>
-                        <Undo2 /> Undo
-                      </ActionButton>
-                    )}
-                    {b.status === "CANCELLED" && <ActionButton size="sm" variant="outline" action={reopenBill} input={{ id: b.id }} successMessage="Bill reopened">Reopen</ActionButton>}
-                  </div>
-                </li>
-              ))}
+              {bills.map((b) => <BillRow key={b.id} bill={b} {...people} lastReading={reading} noted={noted} />)}
             </ul>
           )}
         </Panel>

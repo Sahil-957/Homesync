@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { addDays, todayISO, toDbDate, toISO } from "@/lib/dates";
+import { addDays, addMonths, monthOf, monthStart, shiftMonth, todayISO, toDbDate, toISO } from "@/lib/dates";
 import { formatPaise, fromPaise, toPaise } from "@/lib/money";
 import { zAmount, zDate, zEnum, zId, zOptText, zText } from "@/lib/validation";
 import { audit } from "@/server/audit";
@@ -198,3 +198,50 @@ export async function listRentRecords(ctx: Ctx) {
   }));
 }
 export type RentDTO = Awaited<ReturnType<typeof listRentRecords>>[number];
+
+/** Rent month by month, ending with the newest month that has a bill. */
+export async function rentYear(ctx: Ctx, today = todayISO()) {
+  const rows = await db.billPayment.findMany({
+    where: { householdId: ctx.householdId, type: "RENT", status: { not: "CANCELLED" }, dueDate: { gte: toDbDate(addMonths(monthStart(monthOf(today)), -11)) } },
+    select: { id: true, dueDate: true, status: true, amount: true, paidDate: true },
+    orderBy: { dueDate: "asc" },
+  });
+  const byMonth = new Map(rows.map((r) => [monthOf(toISO(r.dueDate)), r]));
+  const newest = [...byMonth.keys()].at(-1);
+  const end = newest && newest > monthOf(today) ? newest : monthOf(today);
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = shiftMonth(end, i - 11);
+    const bill = byMonth.get(month);
+    const dueDate = bill ? toISO(bill.dueDate) : null;
+    const state = !bill ? ("NONE" as const) : bill.status === "PAID" ? ("PAID" as const) : dueDate! < today ? ("OVERDUE" as const) : ("DUE" as const);
+    return { month, state, amount: toPaise(bill?.amount), dueDate, paidDate: toISO(bill?.paidDate), late: Boolean(bill?.paidDate && bill.paidDate > bill.dueDate) };
+  });
+}
+export type RentMonth = Awaited<ReturnType<typeof rentYear>>[number];
+
+/** Everything a rent receipt states, for one paid month. */
+export async function getRentReceipt(ctx: Ctx, billId: string) {
+  const bill = await db.billPayment.findFirst({
+    where: { id: billId, householdId: ctx.householdId, type: "RENT", status: "PAID" },
+    include: {
+      recurringBill: { include: { rentRecord: true } },
+      paidBy: { select: { displayName: true } },
+      expense: { select: { splits: { select: { memberId: true, amount: true, member: { select: { displayName: true, user: { select: { name: true } } } } }, orderBy: { member: { joinedAt: "asc" } } } } },
+    },
+  });
+  if (!bill) return null;
+  const agreement = bill.recurringBill?.rentRecord;
+  return {
+    id: bill.id,
+    amount: toPaise(bill.amount),
+    dueDate: toISO(bill.dueDate),
+    paidDate: toISO(bill.paidDate)!,
+    paymentMethod: bill.paymentMethod,
+    reference: bill.reference,
+    paidBy: bill.paidBy?.displayName ?? "",
+    property: agreement?.propertyName ?? "",
+    landlord: agreement?.landlordName ?? "",
+    /** Each person’s part, so both can claim their own rent. */
+    shares: (bill.expense?.splits ?? []).filter((s) => toPaise(s.amount) > 0).map((s) => ({ memberId: s.memberId, name: s.member.user.name, amount: toPaise(s.amount) })),
+  };
+}

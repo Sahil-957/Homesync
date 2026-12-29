@@ -199,13 +199,14 @@ const billData = (input: BillInput) => ({
 });
 
 /** Readings have two decimals like money, so they share its integer helpers. */
-async function saveReading(tx: Tx, ctx: Ctx, billPaymentId: string, input: BillInput): Promise<void> {
+async function saveReading(tx: Tx, ctx: Ctx, billPaymentId: string, input: BillInput, today = todayISO()): Promise<void> {
   if (input.previousReading === undefined || input.currentReading === undefined) {
     await tx.utilityReading.deleteMany({ where: { billPaymentId } });
     return;
   }
   const data = {
-    readingDate: toDbDate(input.readingDate ?? input.billDate ?? input.dueDate),
+    // A bill is read before it is due, so without its own date the reading is never put in the future.
+    readingDate: toDbDate(input.readingDate ?? input.billDate ?? (input.dueDate < today ? input.dueDate : today)),
     previousReading: fromPaise(input.previousReading),
     currentReading: fromPaise(input.currentReading),
     unitsConsumed: fromPaise(input.currentReading - input.previousReading),
@@ -440,6 +441,12 @@ export async function listSchedules(ctx: Ctx) {
   }));
 }
 export type ScheduleDTO = Awaited<ReturnType<typeof listSchedules>>[number];
+
+/** What someone last read off the meter themselves, shown beside the bill form. */
+export async function lastNotedMeter(ctx: Ctx): Promise<{ reading: number; date: string } | null> {
+  const noted = await db.meterReading.findFirst({ where: { householdId: ctx.householdId }, orderBy: { date: "desc" } });
+  return noted && { reading: toPaise(noted.reading), date: toISO(noted.date) };
+}
 
 /** Latest electricity reading, used to prefill the next bill. */
 export async function lastMeterReading(ctx: Ctx): Promise<number | null> {

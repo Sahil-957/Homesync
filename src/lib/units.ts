@@ -58,3 +58,12 @@ export function formatQty(milli: number, unit: UnitCode): string {
   const value = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(milli / 1000);
   return `${value} ${UNITS[unit].label}`;
 }
+
+/** Electricity units, kept in hundredths: 14250 is "142.5". */
+export const formatUnits = (hundredths: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(hundredths / 100);
+
+/** A delivered quantity with its everyday name: "1 litre", "2 cans". */
+export function formatDelivered(milli: number, name: string): string {
+  const value = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(milli / 1000);
+  return `${value} ${name}${milli > 1000 && /[a-z]$/.test(name) && !/s$/.test(name) ? "s" : ""}`;
+}

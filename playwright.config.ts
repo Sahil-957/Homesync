@@ -26,7 +26,7 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 860 } } },
-    { name: "phone", use: { ...devices["Pixel 7"], channel: process.env.E2E_BROWSER_CHANNEL ?? "chrome" }, testMatch: /(household|access)\.spec\.ts/ },
+    { name: "phone", use: { ...devices["Pixel 7"], channel: process.env.E2E_BROWSER_CHANNEL ?? "chrome" }, testMatch: /(house|household|access)\.spec\.ts/ },
   ],
   webServer: {
     command: `npx next start -p ${PORT}`,

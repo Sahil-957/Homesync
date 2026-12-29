@@ -1,11 +1,13 @@
 import "server-only";
+import { DAYS_PER_VISIT } from "@/lib/attendance";
 import { ATTENDANCE, BILL_TYPES, EXPENSE_SOURCES, MOVEMENT_TYPES, PAYMENT_METHODS } from "@/lib/constants";
 import { formatDate, monthEnd, monthOf, monthsBetween, monthStart, todayISO, toDbDate, toISO } from "@/lib/dates";
 import { fromPaise, toPaise } from "@/lib/money";
-import { fromMilli, toMilli, unitLabel, type UnitCode } from "@/lib/units";
+import { fromMilli, milliToInput, toMilli, unitLabel, type UnitCode } from "@/lib/units";
 import type { Ctx } from "@/server/context";
 import { db } from "@/server/db";
 import { getBudgetStatus } from "@/server/services/budgets";
+import { deliveryHistory } from "@/server/services/deliveries";
 import { getPriceOverview } from "@/server/services/purchases";
 
 export type Range = { from: string; to: string };
@@ -191,7 +193,7 @@ export async function householdReport(ctx: Ctx, range: Range) {
     const month = monthOf(toISO(a.date));
     const key = `${month}:${a.staffId}`;
     const row = attendanceRows.get(key) ?? { staff: a.staff.name, month, PRESENT: 0, ABSENT: 0, LEAVE: 0, HOLIDAY: 0 };
-    row[a.status] += 1;
+    row[a.status] += DAYS_PER_VISIT;
     attendanceRows.set(key, row);
   }
   const maintenance = new Map<string, number>();
@@ -223,8 +225,11 @@ export const EXPORTS = {
   settlements: "Settlements",
   purchases: "Purchased products",
   bills: "Bills and rent",
+  meter: "Electricity meter",
   attendance: "Maid attendance",
   salaries: "Maid salary payments",
+  deliveries: "Deliveries",
+  chores: "Chores done",
   maintenance: "Maintenance costs",
   stock: "Stock movements",
 } as const;
@@ -301,9 +306,35 @@ export async function exportRows(ctx: Ctx, name: ExportName, range: Range): Prom
         ]),
       ];
     }
+    case "meter": {
+      const rows = await db.meterReading.findMany({ where: { householdId, date: dates }, include: { notedBy: true }, orderBy: { date: "asc" } });
+      return [["Date", "Reading", "New meter", "Noted by"], ...rows.map((r) => [formatDate(r.date), r.reading.toString(), r.newMeter ? "Yes" : "", r.notedBy.displayName])];
+    }
+    case "deliveries": {
+      const rows = await deliveryHistory(ctx, range.from, range.to);
+      return [
+        ["Date", "Delivery", "Quantity", "Unit", "Price (INR)", "Amount (INR)"],
+        ...rows.map((d) => [formatDate(d.date), d.name, milliToInput(d.quantity), d.unitName, fromPaise(d.unitPrice), fromPaise(d.amount)]),
+      ];
+    }
+    case "chores": {
+      const rows = await db.choreLog.findMany({ where: { householdId, doneOn: dates }, include: { chore: true, doneBy: true }, orderBy: [{ doneOn: "asc" }, { createdAt: "asc" }] });
+      return [["Done on", "Chore", "Was due", "Done by"], ...rows.map((r) => [formatDate(r.doneOn), r.chore.title, formatDate(r.wasDue), r.doneBy.displayName])];
+    }
     case "attendance": {
-      const rows = await db.staffAttendance.findMany({ where: { householdId, date: dates }, include: { staff: true, markedBy: true }, orderBy: { date: "asc" } });
-      return [["Date", "Name", "Status", "Notes", "Marked by"], ...rows.map((a) => [formatDate(a.date), a.staff.name, ATTENDANCE[a.status], a.notes, a.markedBy.displayName])];
+      const rows = await db.staffAttendance.findMany({ where: { householdId, date: dates }, include: { staff: true, markedBy: true }, orderBy: [{ date: "asc" }, { visit: "asc" }] });
+      const byDay = Map.groupBy(rows, (a) => `${toISO(a.date)}:${a.staffId}`);
+      const unique = (values: (string | null)[]) => [...new Set(values.filter(Boolean))].join(", ");
+      return [
+        ["Date", "Name", "Morning", "Evening", "Notes", "Marked by"],
+        ...[...byDay.values()].map((visits) => {
+          const status = (visit: "MORNING" | "EVENING") => {
+            const mark = visits.find((a) => a.visit === visit);
+            return mark ? ATTENDANCE[mark.status] : "";
+          };
+          return [formatDate(visits[0].date), visits[0].staff.name, status("MORNING"), status("EVENING"), unique(visits.map((a) => a.notes)), unique(visits.map((a) => a.markedBy.displayName))];
+        }),
+      ];
     }
     case "salaries": {
       const rows = (await householdReport(ctx, range)).salaries;

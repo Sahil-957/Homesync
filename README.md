@@ -1,6 +1,13 @@
 # HomeSync
 
-One place for two people sharing a home to keep track of expenses, groceries, bills, rent, meals, the maid, repairs and documents. It works in the browser on a computer or phone, and can be installed as an app.
+One place for two people sharing a home to run it together. It works in the browser on a computer or phone, and can be installed as an app.
+
+- **House:** rent with monthly receipts, the electricity meter with an estimate of the next bill, the maid's attendance, cooking and jobs, milk and other deliveries, chores in turns, repairs, and the people to call.
+- **Money:** shared expenses, who owes whom, bills, budgets and reports.
+- **Kitchen:** meal plans, stock, shopping lists, purchases and price history.
+- **Records:** private documents with every version kept.
+
+The dashboard shows how each part stands today, and lists what is left to set up.
 
 - [Try it on your computer](#try-it-on-your-computer)
 - [Put it online](#put-it-online)
@@ -35,6 +42,8 @@ You need Node.js 22.12 or newer. You do not need to install a database.
    ```bash
    npm run db:local
    ```
+
+   If it says the port is in use, choose another in `.env`: set `LOCAL_PG_PORT` and change the port in the three database addresses to match.
 
 4. In a second terminal, create the tables and start the app.
 
@@ -199,11 +208,16 @@ tests                unit, database and browser tests
 ### Rules worth knowing
 
 - **Shared and personal.** Totals, budgets and reports count shared expenses only. A personal expense paid by the other person still changes who owes whom.
-- **One record, not two.** Purchases, bills, rent, salaries and repairs each create their own expense. Edit them where they were recorded, and the expense follows.
+- **One record, not two.** Purchases, bills, rent, salaries, deliveries and repairs each create their own expense. Edit them where they were recorded, and the expense follows.
 - **Settlements** change the balance. They are not spending.
 - **Money** is stored as exact decimals and calculated in whole paise. When a split does not divide evenly, the shares still add up to the total.
-- **Nothing financial is deleted.** Removing a record hides it from totals and keeps it in the history. The database itself refuses to delete expenses, settlements, purchases and salary payments, or to change the activity log.
+- **Nothing financial is deleted.** Removing a record hides it from totals and keeps it in the history. The database itself refuses to delete expenses, settlements, purchases, salary payments and delivery payments, or to change the activity log.
 - **Duplicates.** Saving the same thing twice asks first. A bill cannot be paid twice, and a recurring bill cannot be created twice for the same period.
+- **The maid’s day has two visits**, morning and evening. Each one is half a day in salary and reports. For someone who comes once, choose **Once** under **Visits each day** and one tap marks the whole day.
+- **Electricity estimates** use the units since the last bill, spread over as many days as that bill covered. The price of a unit is your own rate if you set one, otherwise the last bill's average. It is a guide, not the exact bill.
+- **Deliveries** count the usual quantity every day, so you only mark the days that were different. A new price starts from the day you choose, and earlier days keep the old one. A difference under ₹10 counts as rounding.
+- **Chores** up to monthly keep their own day, however late they were done. Longer ones, such as a water filter, count from the day they were done. When you take turns, whoever did it goes to the back of the queue.
+- **WhatsApp buttons** open a chat with the message typed in. HomeSync sends nothing itself.
 - **Stock** does not go below zero unless you confirm it. Planning a meal uses nothing. Marking it as cooked does.
 - **Dates** follow India time, wherever the server is.
 

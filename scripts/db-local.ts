@@ -2,6 +2,7 @@
  * Runs a real PostgreSQL server for local development and tests, without Docker.
  * Data lives in .local/pgdata. Keep this running in its own terminal.
  */
+import "dotenv/config";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";

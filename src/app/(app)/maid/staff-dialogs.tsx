@@ -7,17 +7,19 @@ import { FormDialog } from "@/components/forms/form-dialog";
 import { MemberSelect, MoneyInput, OptionSelect, PaymentSelect, type Member } from "@/components/forms/inputs";
 import { labelOptions } from "@/components/forms/options";
 import { amountInPaise, SplitEditor } from "@/components/forms/split-editor";
+import { WeekdayPicker } from "@/components/forms/weekday-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { ATTENDANCE, PER_DAY_BASIS, WEEKDAY_NAMES } from "@/lib/constants";
+import { VISIT_KEYS, type AttendanceStatus, type DayMarks, type Visit } from "@/lib/attendance";
+import { ATTENDANCE, PER_DAY_BASIS, VISITS } from "@/lib/constants";
 import { formatDate, formatMonth, weekdayName } from "@/lib/dates";
 import { formatPaise, paiseToInput } from "@/lib/money";
 import { markAttendance, paySalary, saveStaff, setSalaryAdjustment } from "@/server/actions/home";
 import type { SalaryMonth, StaffDTO } from "@/server/services/staff";
 
-export function StaffDialog({ staff, today, trigger }: { staff?: StaffDTO; today: string; trigger: ReactNode }) {
+export function StaffDialog({ staff, today, trigger, param }: { staff?: StaffDTO; today: string; trigger: ReactNode; param?: string }) {
   return (
-    <FormDialog title={staff ? `Edit ${staff.name}` : "Add your maid"} trigger={trigger}>
+    <FormDialog title={staff ? `Edit ${staff.name}` : "Add your maid"} trigger={trigger} param={param}>
       {(close) => <StaffForm staff={staff} today={today} close={close} />}
     </FormDialog>
   );
@@ -26,6 +28,7 @@ export function StaffDialog({ staff, today, trigger }: { staff?: StaffDTO; today
 function StaffForm({ staff, today, close }: { staff?: StaffDTO; today: string; close: () => void }) {
   const [mode, setMode] = useState<string>(staff?.deductionMode ?? "NONE");
   const [off, setOff] = useState(staff?.weeklyOffDays ?? []);
+  const [visits, setVisits] = useState(String(staff?.visitsPerDay ?? 2));
   return (
     <ActionForm action={saveStaff} submitLabel={staff ? "Save changes" : "Add"} successMessage={staff ? "Details updated" : "Added. You can mark attendance now."} onSuccess={close} onCancel={close}>
       {staff && <input type="hidden" name="id" value={staff.id} />}
@@ -54,20 +57,15 @@ function StaffForm({ staff, today, close }: { staff?: StaffDTO; today: string; c
           <Input name="leavingDate" type="date" defaultValue={staff?.leavingDate ?? ""} />
         </Field>
       </FieldRow>
-      <fieldset>
-        <legend className="mb-1.5 text-[0.82rem] font-medium">Weekly days off</legend>
-        <div className="grid grid-cols-7 gap-1">
-          {WEEKDAY_NAMES.map((name, i) => {
-            const on = off.includes(i + 1);
-            return (
-              <button key={name} type="button" aria-pressed={on} aria-label={name} onClick={() => setOff(on ? off.filter((d) => d !== i + 1) : [...off, i + 1])} className={cn("h-10 rounded-lg border text-[0.8rem] text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:h-8", on && "border-primary/40 bg-accent font-medium text-accent-foreground")}>
-                {name.slice(0, 3)}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
-      <Field name="deductionMode" label="When days are missed">
+      <Field name="visitsPerDay" label="Visits each day">
+        <OptionSelect name="visitsPerDay" value={visits} onChange={(e) => setVisits(e.target.value)} options={[{ value: "2", label: "Twice, morning and evening" }, { value: "1", label: "Once" }]} />
+      </Field>
+      <label className="flex items-start gap-2.5 text-sm">
+        <Checkbox name="cooks" defaultChecked={staff?.cooks ?? true} className="mt-0.5" />
+        <span>Cooks for us. Shows what to cook on each visit.</span>
+      </label>
+      <WeekdayPicker label="Weekly days off" value={off} onChange={setOff} />
+      <Field name="deductionMode" label="When days are missed" hint={mode === "PER_DAY" && visits === "2" ? "Missing one of the two visits counts as half a day." : undefined}>
         <OptionSelect name="deductionMode" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: "NONE", label: "Pay the full salary" }, { value: "PER_DAY", label: "Deduct for each day missed" }]} />
       </Field>
       {mode === "PER_DAY" && (
@@ -93,32 +91,50 @@ function StaffForm({ staff, today, close }: { staff?: StaffDTO; today: string; c
   );
 }
 
-type Status = keyof typeof ATTENDANCE;
+type DayProps = { staffId: string; day: string; marks?: DayMarks; visitsPerDay: number; notes: string | null; today: string };
 
-export function DayDialog({ staffId, day, status, notes, today, trigger }: { staffId: string; day: string; status: Status | null; notes: string | null; today: string; trigger: ReactNode }) {
+export function DayDialog({ trigger, ...props }: DayProps & { trigger: ReactNode }) {
   return (
-    <FormDialog title={`${weekdayName(day)}, ${formatDate(day)}`} trigger={trigger}>
-      {(close) => <DayForm staffId={staffId} day={day} status={status} notes={notes} today={today} close={close} />}
+    <FormDialog title={`${weekdayName(props.day)}, ${formatDate(props.day)}`} trigger={trigger}>
+      {(close) => <DayForm {...props} close={close} />}
     </FormDialog>
   );
 }
 
-function DayForm({ staffId, day, status, notes, today, close }: { staffId: string; day: string; status: Status | null; notes: string | null; today: string; close: () => void }) {
-  const [value, setValue] = useState<Status | "">(status ?? "");
-  const choices = (Object.keys(ATTENDANCE) as Status[]).filter((s) => day <= today || s === "LEAVE" || s === "HOLIDAY");
+function DayForm({ staffId, day, marks = { MORNING: null, EVENING: null }, visitsPerDay, notes, today, close }: DayProps & { close: () => void }) {
+  const [values, setValues] = useState<DayMarks>({ MORNING: marks.MORNING, EVENING: marks.EVENING });
+  const choices = (Object.keys(ATTENDANCE) as AttendanceStatus[]).filter((s) => day <= today || s === "LEAVE" || s === "HOLIDAY");
+  const groups: { label: string; visits: Visit[] }[] =
+    visitsPerDay === 1 ? [{ label: "Attendance", visits: VISIT_KEYS }] : VISIT_KEYS.map((visit) => ({ label: VISITS[visit], visits: [visit] }));
+  const cleared = groups.filter(({ visits }) => visits.some((v) => marks[v]) && visits.every((v) => !values[v]));
   return (
     <ActionForm action={markAttendance} submitLabel="Save" successMessage="Attendance saved" onSuccess={close} onCancel={close}>
       <input type="hidden" name="staffId" value={staffId} />
       <input type="hidden" name="date" value={day} />
-      <input type="hidden" name="status" value={value} />
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Attendance">
-        {choices.map((s) => (
-          <button key={s} type="button" role="radio" aria-checked={value === s} onClick={() => setValue(value === s ? "" : s)} className={cn("h-12 rounded-lg border font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50", value === s ? "border-primary bg-accent text-accent-foreground" : "text-muted-foreground")}>
-            {ATTENDANCE[s]}
-          </button>
-        ))}
-      </div>
-      {status && value === "" && <p className="text-[0.82rem] text-muted-foreground">Saving will clear this day.</p>}
+      <input type="hidden" name="visits" value={JSON.stringify(values)} />
+      {groups.map(({ label, visits }) => {
+        const value = visits.every((v) => values[v] === values[visits[0]]) ? values[visits[0]] : null;
+        return (
+          <div key={label}>
+            {groups.length > 1 && <p className="mb-1.5 text-[0.82rem] font-medium" aria-hidden>{label}</p>}
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={label}>
+              {choices.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={value === s}
+                  onClick={() => setValues({ ...values, ...Object.fromEntries(visits.map((v) => [v, value === s ? null : s])) })}
+                  className={cn("rounded-lg border font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50", groups.length > 1 ? "h-11" : "h-12", value === s ? "border-primary bg-accent text-accent-foreground" : "text-muted-foreground")}
+                >
+                  {ATTENDANCE[s]}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {cleared.length > 0 && <p className="text-[0.82rem] text-muted-foreground">Saving will clear {cleared.length === groups.length ? "this day" : `the ${cleared[0].label.toLowerCase()}`}.</p>}
       <Field name="notes" label="Note" optional>
         <Input name="notes" defaultValue={notes ?? ""} />
       </Field>

@@ -19,26 +19,26 @@ import { uuid } from "@/lib/uuid";
 import { confirmMeal, copyMeal, deleteMeal, saveMeal, undoMeal } from "@/server/actions/kitchen";
 import type { MealDTO } from "@/server/services/meals";
 
-type MealType = keyof typeof MEAL_TYPES;
 type Dish = MealDTO["dishes"][number];
 type IngredientRow = { key: string; itemId: string; quantity: string; unit: UnitCode };
 type DishRow = { key: string; name: string; instructions: string; ingredients: IngredientRow[] };
 
 const toRows = (ingredients: Dish["ingredients"]): IngredientRow[] => ingredients.map((i) => ({ key: uuid(), itemId: i.itemId, quantity: milliToInput(i.quantity), unit: i.unit }));
 
-type FormProps = { items: PickableItem[]; known: Dish[]; meal?: MealDTO; date: string; mealType: MealType };
+type FormProps = { items: PickableItem[]; known: Dish[]; meal: MealDTO };
 
-export function MealDialog({ trigger, ...props }: FormProps & { trigger: ReactNode }) {
+/** Recipes, ingredients and instructions for a planned meal. Planning itself starts with dish names alone. */
+function MealDialog({ trigger, ...props }: FormProps & { trigger: ReactNode }) {
   return (
-    <FormDialog wide title={`${props.meal ? "Edit" : "Plan"} ${MEAL_TYPES[props.mealType].toLowerCase()}`} description={`${weekdayName(props.date)}, ${formatDate(props.date)}`} trigger={trigger}>
+    <FormDialog wide title={`Edit ${MEAL_TYPES[props.meal.mealType].toLowerCase()}`} description={`${weekdayName(props.meal.date)}, ${formatDate(props.meal.date)}`} trigger={trigger}>
       {(close) => <MealForm {...props} close={close} />}
     </FormDialog>
   );
 }
 
-function MealForm({ items, known, meal, date, mealType, close }: FormProps & { close: () => void }) {
+function MealForm({ items, known, meal, close }: FormProps & { close: () => void }) {
   const [dishes, setDishes] = useState<DishRow[]>(
-    () => meal?.dishes.map((d) => ({ key: uuid(), name: d.name, instructions: d.instructions ?? "", ingredients: toRows(d.ingredients) })) ?? [{ key: uuid(), name: "", instructions: "", ingredients: [] }],
+    () => meal.dishes.map((d) => ({ key: uuid(), name: d.name, instructions: d.instructions ?? "", ingredients: toRows(d.ingredients) })),
   );
   const update = (key: string, change: Partial<DishRow>) => setDishes((all) => all.map((d) => (d.key === key ? { ...d, ...change } : d)));
 
@@ -55,16 +55,16 @@ function MealForm({ items, known, meal, date, mealType, close }: FormProps & { c
 
   return (
     <ActionForm action={saveMeal} submitLabel="Save meal" successMessage="Meal saved" onSuccess={close} onCancel={close}>
-      {meal && <input type="hidden" name="id" value={meal.id} />}
-      <input type="hidden" name="date" value={date} />
-      <input type="hidden" name="mealType" value={mealType} />
+      <input type="hidden" name="id" value={meal.id} />
+      <input type="hidden" name="date" value={meal.date} />
+      <input type="hidden" name="mealType" value={meal.mealType} />
       <input type="hidden" name="dishes" value={JSON.stringify(payload)} />
       <datalist id="dishes">{known.map((k) => <option key={k.name} value={k.name} />)}</datalist>
       {dishes.map((dish, index) => (
         <fieldset key={dish.key} className="space-y-3 rounded-xl border p-3.5">
           <legend className="sr-only">Dish {index + 1}</legend>
           <div className="flex gap-2">
-            <Input aria-label={`Dish ${index + 1} name`} list="dishes" autoComplete="off" value={dish.name} placeholder="Dish name, such as Dal tadka" onChange={(e) => rename(dish, e.target.value)} autoFocus={!meal && index === 0} />
+            <Input aria-label={`Dish ${index + 1} name`} list="dishes" autoComplete="off" value={dish.name} placeholder="Dish name, such as Dal tadka" onChange={(e) => rename(dish, e.target.value)} />
             {dishes.length > 1 && <Button type="button" variant="ghost" size="icon" aria-label={`Remove dish ${index + 1}`} onClick={() => setDishes((all) => all.filter((d) => d.key !== dish.key))}><Trash2 /></Button>}
           </div>
           {dish.ingredients.length > 0 && (
@@ -90,7 +90,7 @@ function MealForm({ items, known, meal, date, mealType, close }: FormProps & { c
       <DishesError />
       <Button type="button" variant="outline" onClick={() => setDishes((all) => [...all, { key: uuid(), name: "", instructions: "", ingredients: [] }])}><Plus /> Another dish</Button>
       <Field name="specialInstructions" label="Special instructions for this meal" optional>
-        <Input name="specialInstructions" defaultValue={meal?.specialInstructions ?? ""} placeholder="Less oil, one extra portion" />
+        <Input name="specialInstructions" defaultValue={meal.specialInstructions ?? ""} placeholder="Less oil, one extra portion" />
       </Field>
     </ActionForm>
   );
@@ -124,7 +124,7 @@ export function MealDetails({ meal, items, known, trigger }: { meal: MealDTO; it
             ) : (
               <>
                 <ActionButton variant="ghost" size="icon" aria-label="Remove meal" action={deleteMeal} input={{ id: meal.id }} successMessage="Meal removed" confirm={{ title: "Remove this meal?", body: "The plan is deleted. Stock is not affected.", label: "Remove meal" }}><Trash2 /></ActionButton>
-                <MealDialog meal={meal} items={items} known={known} date={meal.date} mealType={meal.mealType} trigger={<Button variant="outline"><Pencil /> Edit</Button>} />
+                <MealDialog meal={meal} items={items} known={known} trigger={<Button variant="outline"><Pencil /> Edit</Button>} />
                 <CookDialog meal={meal} items={items} done={close} />
               </>
             )}

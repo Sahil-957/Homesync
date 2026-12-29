@@ -46,6 +46,12 @@ export const ATTENDANCE = {
   HOLIDAY: "Holiday",
 } as const;
 
+/** The two visits that make up a day. */
+export const VISITS = {
+  MORNING: "Morning",
+  EVENING: "Evening",
+} as const;
+
 export const MEAL_TYPES = {
   BREAKFAST: "Breakfast",
   LUNCH: "Lunch",
@@ -105,6 +111,28 @@ export const EXPENSE_SOURCES = {
   BILL: "Bill payment",
   SALARY: "Maid salary",
   MAINTENANCE: "Maintenance",
+  DELIVERY: "Delivery payment",
+} as const;
+
+export const DELIVERY_KINDS = {
+  MILK: "Milk",
+  WATER: "Water cans",
+  NEWSPAPER: "Newspaper",
+  TIFFIN: "Tiffin",
+  LAUNDRY: "Ironing or laundry",
+  OTHER: "Something else",
+} as const;
+
+export const CHORE_FREQUENCIES = {
+  DAILY: "Every day",
+  WEEKLY: "Every week",
+  FORTNIGHTLY: "Every 2 weeks",
+  MONTHLY: "Every month",
+  BIMONTHLY: "Every 2 months",
+  QUARTERLY: "Every 3 months",
+  HALF_YEARLY: "Every 6 months",
+  YEARLY: "Every year",
+  ONCE: "Just once",
 } as const;
 
 export const DEFAULT_EXPENSE_CATEGORIES: { key: string; name: string }[] = [

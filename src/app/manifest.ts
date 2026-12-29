@@ -19,8 +19,9 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "Add expense", url: "/expenses?open=expense" },
+      { name: "Mark attendance", url: "/maid" },
+      { name: "Note electricity meter", url: "/electricity?open=reading" },
       { name: "Add grocery purchase", url: "/purchases/new" },
-      { name: "Shopping lists", url: "/shopping" },
     ],
   };
 }

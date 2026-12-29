@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Panel, PageHeader, Pill } from "@/components/app/primitives";
+import { ActionButton } from "@/components/forms/action-button";
 import { formatDate, todayISO } from "@/lib/dates";
+import { setSetupHidden } from "@/server/actions/house";
 import { requirePageCtx } from "@/server/context";
 import { db } from "@/server/db";
 import { env, features } from "@/server/env";
@@ -11,8 +13,8 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const ctx = await requirePageCtx();
-  const [household, members, expense, inventory, locations, credential] = await Promise.all([
-    db.household.findUniqueOrThrow({ where: { id: ctx.householdId }, select: { name: true, address: true, billReminderDays: true, expiryAlertDays: true, warrantyAlertDays: true } }),
+  const [{ setupHiddenAt, ...household }, members, expense, inventory, locations, credential] = await Promise.all([
+    db.household.findUniqueOrThrow({ where: { id: ctx.householdId }, select: { name: true, address: true, billReminderDays: true, expiryAlertDays: true, warrantyAlertDays: true, setupHiddenAt: true } }),
     db.householdMember.findMany({ where: { householdId: ctx.householdId }, select: { id: true, displayName: true, role: true, active: true, joinedAt: true, user: { select: { email: true } } }, orderBy: { joinedAt: "asc" } }),
     listCategories(ctx.householdId, "EXPENSE", true),
     listCategories(ctx.householdId, "INVENTORY", true),
@@ -28,6 +30,12 @@ export default async function SettingsPage() {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Panel title="Your household" className="lg:col-span-2">
           {admin ? <HouseholdForm household={household} /> : <p className="text-sm text-muted-foreground">Only an admin can change these settings.</p>}
+          {setupHiddenAt && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t pt-4">
+              <p className="min-w-0 flex-1 basis-60 text-sm text-muted-foreground">You closed the setup list on the dashboard.</p>
+              <ActionButton size="sm" variant="outline" action={setSetupHidden} input={{ hidden: false }} successMessage="It is back on the dashboard">Show it again</ActionButton>
+            </div>
+          )}
         </Panel>
 
         <div id="members" className="min-w-0 scroll-mt-20">

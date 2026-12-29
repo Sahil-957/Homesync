@@ -85,14 +85,20 @@ test.describe.serial("two members share one household", () => {
 
   test("a meal finds what is missing and uses stock only once cooked", async () => {
     await a.goto("/meals");
-    await a.getByRole("button", { name: /^Plan dinner for/ }).last().click();
+    await a.getByRole("button", { name: /^Plan \d/ }).last().click();
+    await dialog(a).getByLabel("Add a dish for dinner").fill("Pulao");
+    await dialog(a).getByRole("button", { name: "Save" }).click();
+    await a.getByRole("button", { name: /Pulao/ }).click();
+    await dialog(a).getByRole("button", { name: "Edit" }).click();
     const plan = dialog(a);
-    await plan.getByLabel("Dish 1 name").fill("Pulao");
     await plan.getByRole("button", { name: "Ingredient" }).click();
     await plan.getByRole("combobox", { name: "Ingredient" }).click();
     await a.getByRole("option", { name: /Basmati rice/ }).click();
     await plan.getByLabel("Quantity").fill("4.5");
     await plan.getByRole("button", { name: "Save meal" }).click();
+    await expect(a.getByRole("dialog")).toHaveCount(1);
+    await expect(dialog(a).getByText("Basmati rice 4.5 kg")).toBeVisible();
+    await a.keyboard.press("Escape");
     await expect(a.getByText("Short 0.5 kg")).toBeVisible();
     await a.getByRole("button", { name: "Add missing to list" }).click();
     await expect(a.getByText("Missing ingredients are on your shopping list")).toBeVisible();
@@ -147,10 +153,30 @@ test.describe.serial("two members share one household", () => {
     await dialog(a).getByLabel("Monthly salary").fill("6000");
     await dialog(a).getByRole("button", { name: "Add", exact: true }).click();
     await expect(a.getByRole("heading", { name: "Sunita" })).toBeVisible();
-    await a.getByRole("group", { name: "Attendance" }).getByRole("button", { name: "Present" }).click();
-    await expect(a.getByText("1 present", { exact: false })).toBeVisible();
+    // One marks the morning, the other sees it and marks the evening.
+    await a.getByRole("group", { name: "Morning attendance" }).getByRole("button", { name: "Present" }).click();
+    await expect(a.getByText(/^½ present/)).toBeVisible();
     await b.goto("/dashboard");
-    await expect(b.getByRole("button", { name: "Present" })).toHaveAttribute("aria-pressed", "true");
+    await expect(b.getByText("Morning present, evening not marked")).toBeVisible();
+    await expect(b.getByRole("group", { name: "Morning attendance" }).getByRole("button", { name: "Present" })).toHaveAttribute("aria-pressed", "true");
+    await b.getByRole("group", { name: "Evening attendance" }).getByRole("button", { name: "Absent" }).click();
+    await expect(b.getByText("Morning present, evening absent")).toBeVisible();
+    await a.reload();
+    await expect(a.getByText(/^½ present · ½ absent/)).toBeVisible();
+    // Corrected from the calendar.
+    await a.getByRole("button", { name: /Morning present, evening absent/ }).click();
+    await dialog(a).getByRole("radiogroup", { name: "Evening" }).getByRole("radio", { name: "Present" }).click();
+    await dialog(a).getByRole("button", { name: "Save" }).click();
+    await expect(a.getByText(/^1 present · 0 absent/)).toBeVisible();
+    // Someone who comes once a day gets one row, and one tap marks the whole day.
+    await a.reload();
+    await a.getByRole("button", { name: "Edit details" }).click();
+    await dialog(a).getByLabel("Visits each day").selectOption({ label: "Once" });
+    await dialog(a).getByRole("button", { name: "Save changes" }).click();
+    const day = a.getByRole("group", { name: "Attendance", exact: true });
+    await expect(day.getByRole("button", { name: "Present" })).toHaveAttribute("aria-pressed", "true");
+    await day.getByRole("button", { name: "Absent" }).click();
+    await expect(a.getByText(/^0 present · 1 absent/)).toBeVisible();
     await a.reload();
     await a.getByRole("button", { name: "Pay salary" }).click();
     await dialog(a).getByRole("button", { name: "Record payment" }).click();
