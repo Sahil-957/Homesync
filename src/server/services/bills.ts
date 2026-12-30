@@ -58,7 +58,10 @@ export async function insertSchedule(tx: Tx, ctx: Ctx, input: ScheduleInput, tod
   return schedule.id;
 }
 
-/** Saves the schedule, then brings unpaid bills that still show an estimate into line with it. */
+/**
+ * Saves the schedule, then brings unpaid bills that still show an estimate into line with it.
+ * Bills for dates the schedule no longer has are removed, unless someone attached something to them.
+ */
 export async function rewriteSchedule(tx: Tx, ctx: Ctx, id: string, input: ScheduleInput, today: string): Promise<void> {
   await assertCategory(tx, ctx, input.categoryId, "EXPENSE");
   const updated = await tx.recurringBill.updateMany({ where: { id, householdId: ctx.householdId }, data: scheduleData(input) });
@@ -70,9 +73,13 @@ export async function rewriteSchedule(tx: Tx, ctx: Ctx, id: string, input: Sched
   const planned = new Map(
     occurrences({ ...input, through: addDays(today, HORIZON_DAYS) }).map((o) => [o.periodKey, o.dueDate]),
   );
+  const dropped: string[] = [];
   for (const bill of open) {
     const dueDate = planned.get(bill.periodKey ?? "");
-    if (!dueDate) continue;
+    if (!dueDate) {
+      dropped.push(bill.id);
+      continue;
+    }
     await tx.billPayment.update({
       where: { id: bill.id },
       data: {
@@ -84,6 +91,10 @@ export async function rewriteSchedule(tx: Tx, ctx: Ctx, id: string, input: Sched
       },
     });
   }
+  // Deleted rather than skipped, so moving the date back creates them again.
+  await tx.billPayment.deleteMany({
+    where: { id: { in: dropped }, status: "PENDING", amountConfirmed: false, reading: null, documents: { none: { deletedAt: null } } },
+  });
   await generateBills(tx, ctx.householdId, today, id);
 }
 

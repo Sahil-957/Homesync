@@ -41,6 +41,21 @@ describe("recurring bills", () => {
     expect(after.slice(1).every((b) => b.amount === 120000 && b.estimated)).toBe(true);
   });
 
+  it("drops untouched bills that an edited schedule no longer has", async () => {
+    const { id } = await bills.createSchedule(w.a, await schedule({ frequency: "WEEKLY", firstDueDate: today }));
+    const [first, second, third] = await pending();
+    await bills.payBill(w.a, first.id, pay("999"));
+    const { type, title, dueDate } = second;
+    await bills.updateBill(w.a, second.id, bills.billSchema.parse({ type, title, dueDate, amount: "1100" }));
+    await db.document.create({ data: { householdId: w.a.householdId, category: "INTERNET_BILL", name: "Wi-Fi bill", billPaymentId: third.id } });
+
+    const moved = addDays(today, 24);
+    await bills.updateSchedule(w.a, id, await schedule({ frequency: "WEEKLY", firstDueDate: moved }));
+    // Someone set the second amount and attached a file to the third, so those stay.
+    expect((await pending()).map((b) => b.dueDate)).toEqual([second.dueDate, third.dueDate, moved, addDays(moved, 7), addDays(moved, 14), addDays(moved, 21)]);
+    expect(await bills.listBills(w.a, { status: "PAID" })).toHaveLength(1);
+  });
+
   it("stops generating when paused", async () => {
     const { id } = await bills.createSchedule(w.a, await schedule({ firstDueDate: addDays(today, 40) }));
     await bills.setScheduleActive(w.a, id, false);
@@ -110,6 +125,17 @@ describe("rent", () => {
     expect((await pending()).every((b) => b.dueDate <= today)).toBe(true);
     const next = await saveRentRecord(w.a, undefined, rent({ firstDueDate: addDays(today, 5) }));
     expect(next.id).not.toBe(id);
+  });
+
+  it("removes the bill for the old date when the first due date moves to a later month", async () => {
+    const day = "2026-12-29";
+    const input = (firstDueDate: string) => rentSchema.parse({ propertyName: "Flat 4B", monthlyRent: "15000", startDate: "2026-09-07", endDate: "2027-07-07", firstDueDate });
+    const { id } = await saveRentRecord(w.a, undefined, input(day), day);
+    await saveRentRecord(w.a, id, input("2027-01-10"), day);
+    expect((await pending()).map((b) => b.dueDate)).toEqual(["2027-01-10", "2027-02-10"]);
+
+    await saveRentRecord(w.a, id, input(day), day);
+    expect((await pending()).map((b) => b.dueDate)).toEqual([day, "2027-01-29"]);
   });
 });
 
