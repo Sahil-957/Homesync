@@ -12,6 +12,8 @@ type Props = {
   /** Opens when the address has ?open=<param>, so quick actions and shortcuts can link here. */
   param?: string;
   wide?: boolean;
+  /** Does not focus the first field, so a phone keyboard stays closed. For dialogs that are mostly tapped. */
+  tapFirst?: boolean;
   /** Mounted only while open, so every opening starts from fresh values. */
   children: (close: () => void) => ReactNode;
 };
@@ -58,11 +60,21 @@ function LinkedDialog({ param, ...props }: Props & { param: string }) {
   );
 }
 
-function DialogShell({ title, description, trigger, wide, children, open, setOpen }: Props & { open: boolean; setOpen: (open: boolean) => void }) {
+function DialogShell({ title, description, trigger, wide, tapFirst, children, open, setOpen }: Props & { open: boolean; setOpen: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className={cn(wide && "sm:max-w-3xl")} {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent
+        className={cn(wide && "sm:max-w-3xl")}
+        onOpenAutoFocus={
+          tapFirst
+            ? (event) => {
+                event.preventDefault();
+                (event.currentTarget as HTMLElement).focus();
+              }
+            : undefined
+        }
+        {...(description ? {} : { "aria-describedby": undefined })}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

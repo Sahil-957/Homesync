@@ -235,7 +235,7 @@ describe("contacts", () => {
 
 describe("the home screen", () => {
   it("knows what is set up and what each part comes to", async () => {
-    expect((await getHouse(w.a)).setup).toEqual({ rent: false, electricity: false, maid: false, meals: false, deliveries: false, bills: false, members: true });
+    expect((await getHouse(w.a)).setup).toEqual({ rent: false, electricity: false, maid: false, meals: false, kitchen: false, deliveries: false, bills: false, members: true });
     await rent.saveRentRecord(w.a, undefined, rent.rentSchema.parse({ propertyName: "Flat", monthlyRent: "20000", startDate: today, firstDueDate: today }));
     await electricity.saveMeterReading(w.a, electricity.meterSchema.parse({ date: today, reading: "10" }));
     await deliveries.saveDelivery(w.a, undefined, deliveries.deliverySchema.parse({ kind: "MILK", name: "Milk", unitName: "litre", quantity: "2", unitPrice: "60", startDate: today }));

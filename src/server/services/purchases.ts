@@ -13,6 +13,7 @@ import { assertMembers, systemCategoryId } from "@/server/guards";
 import { expenseInclude, idempotent, insertExpense, rewriteExpense, toExpenseDTO, voidLinkedExpense, zPaymentMethod, zSplit } from "@/server/services/expenses";
 import { insertItem } from "@/server/services/inventory";
 import { postMovements } from "@/server/services/ledger";
+import { completeIfDone, OPEN } from "@/server/services/shopping";
 
 const lineSchema = z
   .object({
@@ -252,13 +253,10 @@ export async function createPurchase(ctx: Ctx, input: PurchaseInput): Promise<{ 
 
 async function closeShoppingItems(tx: Tx, ctx: Ctx, purchaseId: string, ids: string[]) {
   if (ids.length === 0) return;
-  const owned = { id: { in: ids }, list: { householdId: ctx.householdId } };
+  const owned = { id: { in: ids }, ...OPEN, list: { householdId: ctx.householdId } };
   const items = await tx.shoppingListItem.findMany({ where: owned, select: { listId: true } });
   await tx.shoppingListItem.updateMany({ where: owned, data: { checked: true, purchaseId } });
-  for (const listId of new Set(items.map((i) => i.listId))) {
-    const open = await tx.shoppingListItem.count({ where: { listId, purchaseId: null } });
-    if (open === 0) await tx.shoppingList.update({ where: { id: listId }, data: { status: "COMPLETED" } });
-  }
+  await completeIfDone(tx, items.map((i) => i.listId));
 }
 
 async function lockPurchase(tx: Tx, ctx: Ctx, id: string) {

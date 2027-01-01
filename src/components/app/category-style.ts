@@ -1,5 +1,5 @@
 import {
-  Apple, Bath, Bean, Bug, Car, Carrot, Coffee, Cookie, CupSoda, Droplets, FlameKindling, Flame, Hammer, KeyRound, Milk, Newspaper, Package, Paintbrush, ReceiptText,
+  Apple, Bath, Bean, Bug, Car, Carrot, Coffee, Cookie, CupSoda, Droplets, Drumstick, FlameKindling, Flame, Hammer, KeyRound, Milk, Newspaper, Package, Paintbrush, ReceiptText,
   Shirt, ShoppingBasket, Soup, SprayCan, Tag, Truck, Tv, UserRoundCheck, UtensilsCrossed, WashingMachine, Wheat, Wifi, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Hue } from "./hues";
@@ -29,6 +29,7 @@ const STYLES: Record<string, Style> = {
   VEGETABLES: { icon: Carrot, hue: "green" },
   FRUITS: { icon: Apple, hue: "green" },
   DAIRY: { icon: Milk, hue: "blue" },
+  MEAT: { icon: Drumstick, hue: "pink" },
   SNACKS: { icon: Cookie, hue: "pink" },
   BEVERAGES: { icon: CupSoda, hue: "violet" },
   BATHROOM: { icon: Bath, hue: "cyan" },

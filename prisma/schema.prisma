@@ -667,6 +667,7 @@ model Expense {
   staffPayment       StaffPayment?
   maintenanceExpense MaintenanceExpense?
   deliveryPayment    DeliveryPayment?
+  shoppingItems      ShoppingListItem[]
 
   @@unique([householdId, idempotencyKey])
   @@index([householdId, expenseDate(sort: Desc)])
@@ -1243,14 +1244,18 @@ model ShoppingListItem {
   checked         Boolean            @default(false)
   source          ShoppingItemSource @default(MANUAL)
   purchaseId      String?            @db.Uuid
+  /// Set when it was bought with one total for everything, without a price for each thing.
+  expenseId       String?            @db.Uuid
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
   list          ShoppingList     @relation(fields: [listId], references: [id], onDelete: Cascade)
   inventoryItem InventoryItem?   @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
   purchase      GroceryPurchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  expense       Expense?         @relation(fields: [expenseId], references: [id], onDelete: SetNull)
 
   @@index([listId])
+  @@index([expenseId])
 }
 
 // ───────────────────────────── Maintenance and assets ─────────────────────────────

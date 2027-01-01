@@ -4,7 +4,7 @@ One place for two people sharing a home to run it together. It works in the brow
 
 - **House:** rent with monthly receipts, the electricity meter with an estimate of the next bill, the maid's attendance, cooking and jobs, milk and other deliveries, chores in turns, repairs, and the people to call.
 - **Money:** shared expenses, who owes whom, bills, budgets and reports.
-- **Kitchen:** meal plans, stock, shopping lists, purchases and price history.
+- **Kitchen:** tap what to buy, tick it off at the shop, and enter one total. Planned dishes suggest what they need. Exact stock, itemised bills and price history are there for whoever wants them.
 - **Records:** private documents with every version kept.
 
 The dashboard shows how each part stands today, and lists what is left to set up.

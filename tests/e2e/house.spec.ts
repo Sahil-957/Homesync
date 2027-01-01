@@ -24,7 +24,7 @@ test.describe.serial("two members run the house together", () => {
     await form.getByRole("button", { name: "Save reading" }).click();
     await expect(form).toBeHidden();
     await a.goto("/dashboard");
-    await expect(a.getByText("2 of 7 done")).toBeVisible();
+    await expect(a.getByText("2 of 8 done")).toBeVisible();
     await a.getByRole("button", { name: "Hide", exact: true }).click();
     await expect(a.getByRole("heading", { name: "Set up your home" })).toHaveCount(0);
     await b.goto("/settings");
@@ -84,6 +84,53 @@ test.describe.serial("two members run the house together", () => {
     await expect(visit(b).getByRole("checkbox", { name: /Breakfast.*Poha/ })).toBeEnabled();
     await a.goto("/meals");
     await expect(a.getByRole("button", { name: /Poha.*Cooked/ })).toBeVisible();
+  });
+
+  test("the kitchen list is tapped, bought with one total, and shared", async () => {
+    const phone = (a.viewportSize()?.width ?? 1280) < 1024;
+    await a.goto(phone ? "/kitchen?open=add" : "/kitchen");
+    const pick = phone ? dialog(a) : a.getByRole("main");
+    await pick.getByRole("button", { name: "Milk", exact: true }).click();
+    await pick.getByRole("button", { name: "Eggs", exact: true }).click();
+    await pick.getByRole("button", { name: "Chicken", exact: true }).click();
+    await pick.getByLabel("Type what you need").fill("2 kg onion, curry leaves");
+    await pick.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(pick.getByRole("button", { name: "Onion", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await pick.getByRole("button", { name: "Chicken", exact: true }).click();
+    await expect(pick.getByRole("button", { name: "Chicken", exact: true })).toHaveAttribute("aria-pressed", "false");
+    if (phone) await pick.getByRole("button", { name: "Done, 4 to buy" }).click();
+    await expect(a.getByText("4 things left")).toBeVisible();
+    await expect(a.getByRole("img", { name: "Saving" })).toHaveCount(0);
+
+    await b.goto("/kitchen");
+    await expect(b.getByText("4 things left")).toBeVisible();
+    await expect(b.getByRole("link", { name: "Send the list on WhatsApp" })).toHaveAttribute("href", /wa\.me\/\?text=.*Milk%2C%201%20L/);
+    await b.getByRole("button", { name: "More Eggs" }).click();
+    await expect(b.getByRole("group", { name: "How much Eggs" })).toContainText("18");
+    for (const name of ["Milk", "Eggs", "Onion"]) await b.getByRole("checkbox", { name }).click();
+    await expect(b.getByText("1 thing left")).toBeVisible();
+    await b.getByRole("button", { name: "Bought", exact: true }).click();
+    const form = dialog(b);
+    await expect(form.getByRole("button", { name: /^Curry leaves/ })).toHaveAttribute("aria-pressed", "false");
+    await form.getByLabel(/Anything else/).fill("bread");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByText("Enter a number.").first()).toBeVisible();
+    await form.getByLabel("Total paid").fill("320");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(b.getByRole("dialog")).toHaveCount(0);
+    await expect(b.getByText("Milk, Eggs, Onion and Bread")).toBeVisible();
+    await expect(b.getByText(/^₹320 on groceries/)).toBeVisible();
+
+    await a.goto("/expenses");
+    await expect(a.getByText("Milk, Eggs, Onion and Bread")).toHaveCount(1);
+    await a.goto("/dashboard");
+    await expect(a.getByRole("link", { name: /Kitchen.*1 to buy.*Curry leaves/ })).toBeVisible();
+    await a.goto("/kitchen");
+    await a.getByRole("button", { name: /^Undo Milk/ }).click();
+    await a.getByRole("button", { name: "Undo purchase" }).click();
+    await expect(a.getByText("5 things left")).toBeVisible();
+    await a.goto("/expenses");
+    await expect(a.getByText("Milk, Eggs, Onion and Bread")).toHaveCount(0);
   });
 
   test("milk is counted by the day and paid as one shared expense", async () => {

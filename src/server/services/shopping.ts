@@ -32,7 +32,7 @@ async function ownList(tx: Tx, ctx: Ctx, id: string) {
 }
 
 /** The newest active list, created on demand. */
-async function activeListId(tx: Tx, ctx: Ctx): Promise<string> {
+export async function activeListId(tx: Tx, ctx: Ctx): Promise<string> {
   const list = await tx.shoppingList.findFirst({
     where: { householdId: ctx.householdId, status: "ACTIVE" },
     orderBy: { createdAt: "desc" },
@@ -63,6 +63,9 @@ export async function addListItem(ctx: Ctx, input: z.output<typeof listItemSchem
   });
 }
 
+/** Still to buy: neither on an itemised bill nor part of a purchase with one total. */
+export const OPEN = { purchaseId: null, expenseId: null } as const;
+
 type Wanted = { inventoryItemId?: string; name: string; quantity: number; unit: UnitCode; add?: boolean };
 
 /**
@@ -75,7 +78,7 @@ async function mergeItems(tx: Tx, ctx: Ctx, listId: string, source: ShoppingItem
     const owned = await tx.inventoryItem.count({ where: { householdId: ctx.householdId, id: { in: linked } } });
     if (owned !== new Set(linked).size) throw notFound("An inventory item");
   }
-  const existing = await tx.shoppingListItem.findMany({ where: { listId, purchaseId: null } });
+  const existing = await tx.shoppingListItem.findMany({ where: { listId, ...OPEN } });
   let changed = 0;
   for (const want of wanted) {
     const match = existing.find(
@@ -126,21 +129,29 @@ export async function addItemToActiveList(ctx: Ctx, itemId: string): Promise<{ l
 
 export async function setItemChecked(ctx: Ctx, id: string, checked: boolean): Promise<void> {
   const updated = await db.shoppingListItem.updateMany({
-    where: { id, purchaseId: null, list: { householdId: ctx.householdId } },
+    where: { id, ...OPEN, list: { householdId: ctx.householdId } },
     data: { checked },
   });
   if (!updated.count) throw notFound("That shopping list item");
 }
 
 export async function removeListItem(ctx: Ctx, id: string): Promise<void> {
-  const removed = await db.shoppingListItem.deleteMany({ where: { id, purchaseId: null, list: { householdId: ctx.householdId } } });
+  const removed = await db.shoppingListItem.deleteMany({ where: { id, ...OPEN, list: { householdId: ctx.householdId } } });
   if (!removed.count) throw notFound("That shopping list item");
+}
+
+/** Closes lists that have nothing left to buy. */
+export async function completeIfDone(tx: Tx, listIds: string[]): Promise<void> {
+  for (const listId of new Set(listIds)) {
+    const open = await tx.shoppingListItem.count({ where: { listId, ...OPEN } });
+    if (open === 0) await tx.shoppingList.update({ where: { id: listId }, data: { status: "COMPLETED" } });
+  }
 }
 
 export async function listShoppingLists(ctx: Ctx) {
   const rows = await db.shoppingList.findMany({
     where: { householdId: ctx.householdId, status: { not: "ARCHIVED" } },
-    include: { items: { select: { checked: true, purchaseId: true } } },
+    include: { items: { select: { checked: true, purchaseId: true, expenseId: true } } },
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     take: 50,
   });
@@ -150,7 +161,7 @@ export async function listShoppingLists(ctx: Ctx) {
     status: l.status,
     createdAt: l.createdAt.toISOString(),
     total: l.items.length,
-    done: l.items.filter((i) => i.checked || i.purchaseId).length,
+    done: l.items.filter((i) => i.checked || i.purchaseId || i.expenseId).length,
   }));
 }
 
@@ -173,7 +184,7 @@ export async function getShoppingList(ctx: Ctx, id: string) {
       unit: i.unit as UnitCode,
       checked: i.checked,
       source: i.source,
-      purchased: Boolean(i.purchaseId),
+      purchased: Boolean(i.purchaseId || i.expenseId),
     })),
   };
 }

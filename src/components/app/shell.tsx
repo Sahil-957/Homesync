@@ -7,7 +7,7 @@ import { Bell, Check, ChevronsUpDown, LayoutDashboard, LogOut, Menu, Plus, Recei
 import { cn } from "cn";
 import { INK, TINT, type Hue } from "@/components/app/hues";
 import { Logo, LogoMark } from "@/components/app/logo";
-import { NAV, QUICK_ACTIONS, type NavItem } from "@/components/app/nav-items";
+import { NAV, QUICK_ACTIONS, TOOLS, type NavItem } from "@/components/app/nav-items";
 import { IconTile } from "@/components/app/primitives";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -31,7 +31,9 @@ type Props = {
   children: ReactNode;
 };
 
-const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
+const isOn = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
+/** The detailed kitchen pages belong to Kitchen in the menu. */
+const isActive = (pathname: string, href: string) => isOn(pathname, href) || (href === "/kitchen" && TOOLS.some((t) => isOn(pathname, t.href)));
 
 export function Shell({ user, household, households, unread, children }: Props) {
   const pathname = usePathname();

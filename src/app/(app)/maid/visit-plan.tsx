@@ -1,4 +1,5 @@
-import { MessageCircle, Moon, Pencil, Plus, Sun } from "lucide-react";
+import Link from "next/link";
+import { MessageCircle, Moon, Pencil, Plus, ShoppingBasket, Sun } from "lucide-react";
 import { cn } from "cn";
 import { TINT } from "@/components/app/hues";
 import { Pill } from "@/components/app/primitives";
@@ -64,6 +65,7 @@ function VisitCard({ staff, date, today, marks, meals, ideas, duties, canMark, v
                   <MealTick key={meal.id} meal={meal} label={MEAL_TYPES[meal.mealType]} />
                 ),
               )}
+              <Link href="/kitchen?open=add" className="inline-flex items-center gap-1.5 px-2 py-1.5 text-[0.82rem] font-medium text-primary hover:underline"><ShoppingBasket className="size-4" aria-hidden /> What to buy for this</Link>
             </div>
           )}
         </div>

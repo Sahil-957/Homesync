@@ -127,6 +127,7 @@ function SetupPanel({ setup }: { setup: House["setup"] }) {
     { done: setup.electricity, href: "/electricity?open=reading", ...categoryStyle("ELECTRICITY"), title: "Electricity", text: "Note the meter to see units used and the next bill" },
     { done: setup.maid, href: "/maid?open=staff", ...categoryStyle("SALARY"), title: "Your maid", text: "Mark morning and evening, and work out the salary" },
     { done: setup.meals, href: "/meals", ...categoryStyle("DINNER"), title: "Cooking", text: "Choose what to cook and send the list on WhatsApp" },
+    { done: setup.kitchen, href: "/kitchen", ...categoryStyle("GROCERIES"), title: "Kitchen shopping", text: "Tap what to buy, like milk, eggs or vegetables, and enter one total" },
     { done: setup.deliveries, href: "/deliveries", ...categoryStyle("MILK"), title: "Milk, water and newspaper", text: "Count what came and pay the right amount" },
     { done: setup.bills, href: "/bills?open=schedule", ...categoryStyle("INTERNET"), title: "Wi-Fi and other bills", text: "Add them once, and each one appears before it is due" },
     { done: setup.members, href: "/settings#members", icon: UserPlus, hue: "blue" as const, title: "The person you live with", text: "Invite them, so both of you see and update the same things" },
@@ -218,7 +219,10 @@ function houseTiles(d: DashboardData, house: House): Tile[] {
     const next = d.bills.find((b) => b.type !== "RENT" && b.type !== "ELECTRICITY");
     tiles.push({ href: "/bills", ...categoryStyle("INTERNET"), icon: ReceiptText, label: "Other bills", ...(next ? { value: formatPaise(next.amount), hint: `${next.title}, ${dueText(next.dueDate)}`, tone: next.overdue ? ("bad" as const) : undefined } : { value: "Nothing due", hint: "in the next 30 days", tone: "good" as const }) });
   }
-  if (d.inventory.total) {
+  const { toBuy, spent } = house.kitchen;
+  if (toBuy.length || (house.setup.kitchen && !d.inventory.total)) {
+    tiles.push({ href: "/kitchen", ...categoryStyle("GROCERIES"), label: "Kitchen", ...(toBuy.length ? { value: `${toBuy.length} to buy`, hint: toBuy.join(", ") } : { value: "Nothing to buy", hint: `${formatPaise(spent)} this month` }) });
+  } else if (d.inventory.total) {
     const buy = [...d.inventory.out, ...d.inventory.low];
     tiles.push({ href: buy.length ? "/inventory?status=low" : "/inventory", icon: Boxes, hue: "cyan", label: "Kitchen", ...(buy.length ? { value: `${buy.length} to buy`, hint: buy.map((i) => i.name).join(", ") } : { value: "Well stocked", hint: `${d.inventory.total} items`, tone: "good" as const }) });
   }

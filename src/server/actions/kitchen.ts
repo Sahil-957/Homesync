@@ -5,11 +5,18 @@ import { zBool, zDate, zId, zOptId } from "@/lib/validation";
 import { defineAction } from "@/server/action";
 import { attachFiles } from "@/server/services/documents";
 import * as inventory from "@/server/services/inventory";
+import * as kitchen from "@/server/services/kitchen";
 import * as meals from "@/server/services/meals";
 import * as purchases from "@/server/services/purchases";
 import * as shopping from "@/server/services/shopping";
 
 const byId = z.object({ id: zId });
+
+// The simple kitchen list
+export const changeNeeds = defineAction(kitchen.needsSchema, kitchen.changeNeeds);
+export const setNeedQuantity = defineAction(kitchen.needQuantitySchema, kitchen.setNeedQuantity);
+export const recordBuy = defineAction(kitchen.buySchema, (ctx, input) => kitchen.recordBuy(ctx, input));
+export const undoBuy = defineAction(byId, (ctx, { id }) => kitchen.undoBuy(ctx, id));
 
 // Inventory
 export const saveItem = defineAction(inventory.itemSchema.extend({ id: zOptId }), async (ctx, { id, ...input }) => {

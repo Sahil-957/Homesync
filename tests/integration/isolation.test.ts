@@ -11,6 +11,7 @@ import * as electricity from "@/server/services/electricity";
 import * as expenses from "@/server/services/expenses";
 import { getHouse } from "@/server/services/house";
 import * as inventory from "@/server/services/inventory";
+import * as kitchen from "@/server/services/kitchen";
 import * as maintenance from "@/server/services/maintenance";
 import * as meals from "@/server/services/meals";
 import * as purchases from "@/server/services/purchases";
@@ -41,6 +42,9 @@ beforeAll(async () => {
   ids.staff = (await staff.saveStaff(mine.a, undefined, staff.staffSchema.parse({ name: "L", monthlySalary: "5000", joiningDate: today, salaryDueDay: "1", deductionMode: "NONE" }))).id;
   ids.meal = (await meals.saveMeal(mine.a, undefined, meals.mealSchema.parse({ date: today, mealType: "LUNCH", dishes: [{ name: "Secret stew", ingredients: [{ itemId: ids.item, quantity: "1", unit: "KG" }] }] }))).id;
   ids.list = (await shopping.createList(mine.a, { name: "List" })).id;
+  await kitchen.changeNeeds(mine.a, { add: "secret sauce, milk", drop: [] });
+  ids.need = (await kitchen.listNeeds(mine.a)).find((n) => n.name === "Milk")!.id;
+  ids.buy = (await kitchen.recordBuy(mine.a, kitchen.buySchema.parse({ itemIds: [(await kitchen.listNeeds(mine.a)).find((n) => n.name === "Secret sauce")!.id], amount: "20", date: today, paidById: mine.a.memberId, paymentMethod: "UPI", split }))).id;
   ids.task = (await maintenance.saveTask(mine.a, undefined, maintenance.taskSchema.parse({ title: "Tap", category: "PLUMBING", priority: "LOW" }))).id;
   ids.cost = (await maintenance.addTaskCost(mine.a, maintenance.taskCostSchema.parse({ taskId: ids.task, amount: "50", date: today, paidById: mine.a.memberId, paymentMethod: "CASH", split }))).id;
   ids.asset = (await maintenance.saveAsset(mine.a, undefined, maintenance.assetSchema.parse({ name: "Fridge" }))).id;
@@ -78,6 +82,7 @@ describe("household isolation", () => {
     expect(await staff.listStaff(x)).toEqual([]);
     expect(await meals.getMeal(x, ids.meal)).toBeNull();
     expect(await shopping.getShoppingList(x, ids.list)).toBeNull();
+    expect(await kitchen.getKitchen(x)).toEqual({ needs: [], spent: 0, recent: [], cooking: { dishes: [], foods: [] }, own: [] });
     expect(await maintenance.listTasks(x)).toEqual([]);
     expect(await maintenance.listAssets(x)).toEqual([]);
     expect(await documents.listDocuments(x)).toEqual([]);
@@ -94,7 +99,7 @@ describe("household isolation", () => {
     expect(await rent.getRentReceipt(x, ids.rentBill)).toBeNull();
     expect((await rent.rentYear(x)).every((m) => m.state === "NONE")).toBe(true);
     expect(Object.values(await meals.listDishIdeas(x)).flat()).not.toContain("Secret stew");
-    expect(await getHouse(x)).toMatchObject({ rent: null, deliveries: [], chores: [], setup: { rent: false, electricity: false, maid: false, meals: false, deliveries: false, bills: false } });
+    expect(await getHouse(x)).toMatchObject({ rent: null, deliveries: [], chores: [], kitchen: { toBuy: [], spent: 0 }, setup: { kitchen: false, rent: false, electricity: false, maid: false, meals: false, deliveries: false, bills: false } });
     for (const name of Object.keys(EXPORTS) as ExportName[]) {
       expect(await exportRows(x, name, { from: addDays(today, -400), to: addDays(today, 60) }), name).toHaveLength(1);
     }
@@ -127,6 +132,8 @@ describe("household isolation", () => {
       "use foreign ingredient": () => meals.saveMeal(x, undefined, meals.mealSchema.parse({ date: today, mealType: "SNACKS", dishes: [{ name: "x", ingredients: [{ itemId: ids.item, quantity: "1", unit: "KG" }] }] })),
       "add to list": () => shopping.addListItem(x, { listId: ids.list, name: "x", quantity: 1000, unit: "PCS", inventoryItemId: undefined }),
       "archive list": () => shopping.setListStatus(x, ids.list, "ARCHIVED"),
+      "change amount to buy": () => kitchen.setNeedQuantity(x, { id: ids.need, quantity: 9000 }),
+      "undo kitchen purchase": () => kitchen.undoBuy(x, ids.buy),
       "complete task": () => maintenance.setTaskStatus(x, ids.task, "COMPLETED"),
       "add cost": () => maintenance.addTaskCost(x, maintenance.taskCostSchema.parse({ ...pay, taskId: ids.task })),
       "void cost": () => maintenance.voidTaskCost(x, ids.cost),
@@ -159,6 +166,17 @@ describe("household isolation", () => {
     }
   });
 
+  it("keeps another household’s kitchen list out of reach", async () => {
+    const x = other.a;
+    const buy = { itemIds: [ids.need], amount: "1", date: today, paidById: x.memberId, paymentMethod: "UPI", split: equal(x.memberId) };
+    await expect(kitchen.recordBuy(x, kitchen.buySchema.parse(buy))).rejects.toMatchObject({ code: "LIST_CHANGED" });
+    await kitchen.changeNeeds(x, { add: "milk", drop: [] });
+    await kitchen.changeNeeds(x, { add: undefined, drop: ["Milk"] });
+    expect(await kitchen.listNeeds(x)).toEqual([]);
+    expect(await kitchen.listNeeds(mine.a)).toHaveLength(1);
+    await expect(kitchen.recordBuy(x, kitchen.buySchema.parse({ ...buy, itemIds: [], extra: "milk", paidById: mine.a.memberId }))).rejects.toMatchObject(NOT_FOUND);
+  });
+
   it("rejects foreign members and categories inside an otherwise valid form", async () => {
     const x = other.a;
     const foreign = mine.a.memberId;
@@ -177,8 +195,9 @@ describe("household isolation", () => {
   });
 
   it("leaves the owner's data untouched", async () => {
-    // The expense, the purchase, the repair, the milk and the rent.
-    expect((await expenses.listExpenses(mine.a, {})).count).toBe(5);
+    // The expense, the purchase, the repair, the milk, the kitchen shopping and the rent.
+    expect((await expenses.listExpenses(mine.a, {})).count).toBe(6);
+    expect(await kitchen.listNeeds(mine.a)).toMatchObject([{ name: "Milk", quantity: 1000 }]);
     expect(await deliveries.listDeliveries(mine.a, today.slice(0, 7))).toMatchObject([{ name: "Milk", endDate: null, paid: 6000, left: 0 }]);
     expect(await chores.listChores(mine.a)).toMatchObject([{ title: "Garbage", nextDue: addDays(today, 1) }]);
     expect(await contacts.listContacts(mine.a)).toMatchObject([{ name: "Ravi", role: "Plumber" }]);

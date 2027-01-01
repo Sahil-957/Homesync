@@ -20,6 +20,7 @@ import { runAutomation } from "@/server/services/notifications";
 import { createPurchase, purchaseSchema } from "@/server/services/purchases";
 import * as rent from "@/server/services/rent";
 import { createSettlement, getBalances, settlementSchema } from "@/server/services/settlements";
+import * as kitchen from "@/server/services/kitchen";
 import * as shopping from "@/server/services/shopping";
 import * as staff from "@/server/services/staff";
 import { seedHouse } from "./seed-house";
@@ -290,6 +291,8 @@ async function main() {
   // ── Shopping, maintenance, appliances and documents ──
   const { listId } = await shopping.addLowStock(a);
   await shopping.addListItem(b, shopping.listItemSchema.parse({ listId, name: "Birthday candles", quantity: "1", unit: "PACK" }));
+  await kitchen.recordBuy(b, kitchen.buySchema.parse({ itemIds: [], extra: "milk, eggs, bread, coriander", amount: "268", date: addDays(today, -1), paidById: b.memberId, paymentMethod: "UPI", split: { scope: "SHARED", type: "EQUAL", shares: [a, b].map((m) => ({ memberId: m.memberId, value: "" })) } }), today);
+  await kitchen.changeNeeds(a, { add: "chicken, onion 2 kg, green chilli", drop: [] });
 
   const washer = await maintenance.saveAsset(a, undefined, maintenance.assetSchema.parse({ name: "Washing machine", brand: "AquaSpin", model: "AS-700", serialNumber: "AS7-20418", purchaseDate: addMonths(start, -8), purchasePrice: "24990", warrantyExpiry: addDays(today, 20) }));
   await maintenance.saveAsset(a, undefined, maintenance.assetSchema.parse({ name: "Refrigerator", brand: "Polar", model: "P-260", purchaseDate: addMonths(start, -8), purchasePrice: "28500", warrantyExpiry: addMonths(today, 9) }));
