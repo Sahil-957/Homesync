@@ -17,6 +17,7 @@ import { createInvite } from "@/server/services/invites";
 import * as maintenance from "@/server/services/maintenance";
 import * as meals from "@/server/services/meals";
 import { runAutomation } from "@/server/services/notifications";
+import { ownExpenseSchema, saveOwnExpense } from "@/server/services/own-expenses";
 import { createPurchase, purchaseSchema } from "@/server/services/purchases";
 import * as rent from "@/server/services/rent";
 import { createSettlement, getBalances, settlementSchema } from "@/server/services/settlements";
@@ -293,6 +294,17 @@ async function main() {
   await shopping.addListItem(b, shopping.listItemSchema.parse({ listId, name: "Birthday candles", quantity: "1", unit: "PACK" }));
   await kitchen.recordBuy(b, kitchen.buySchema.parse({ itemIds: [], extra: "milk, eggs, bread, coriander", amount: "268", date: addDays(today, -1), paidById: b.memberId, paymentMethod: "UPI", split: { scope: "SHARED", type: "EQUAL", shares: [a, b].map((m) => ({ memberId: m.memberId, value: "" })) } }), today);
   await kitchen.changeNeeds(a, { add: "chicken, onion 2 kg, green chilli", drop: [] });
+
+  // ── Each person's own spending, which only they see ──
+  const spend = async (member: Ctx, rows: [number, string, string, string, string?][]) => {
+    for (const [back, kind, amount, note, trip] of rows) await saveOwnExpense(member, undefined, ownExpenseSchema.parse({ date: addDays(today, -back), kind, amount, note, trip }), today);
+  };
+  await spend(a, [
+    [0, "TRANSPORT", "85", "Auto to the office"], [0, "FOOD", "240", "Lunch with Neha"], [1, "TRANSPORT", "500", "Petrol"], [3, "PHONE", "299", "Phone recharge"], [6, "HEALTH", "1200", "Gym"],
+    [24, "TRIP", "4850", "Flight", "Goa"], [23, "TRIP", "3600", "Hotel, two nights", "Goa"], [23, "FOOD", "1420", "Dinner at the beach", "Goa"], [22, "TRANSPORT", "900", "Scooter", "Goa"],
+    [40, "SHOPPING", "1899", "Shoes"], [47, "GIFTS", "750", "Birthday present"],
+  ]);
+  await spend(b, [[2, "FUN", "450", "Cinema"], [5, "TRANSPORT", "320", "Cab"]]);
 
   const washer = await maintenance.saveAsset(a, undefined, maintenance.assetSchema.parse({ name: "Washing machine", brand: "AquaSpin", model: "AS-700", serialNumber: "AS7-20418", purchaseDate: addMonths(start, -8), purchasePrice: "24990", warrantyExpiry: addDays(today, 20) }));
   await maintenance.saveAsset(a, undefined, maintenance.assetSchema.parse({ name: "Refrigerator", brand: "Polar", model: "P-260", purchaseDate: addMonths(start, -8), purchasePrice: "28500", warrantyExpiry: addMonths(today, 9) }));

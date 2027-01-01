@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { labelOptions, namedOptions } from "@/components/forms/options";
 import { PAYMENT_METHODS } from "@/lib/constants";
+import { addDays } from "@/lib/dates";
 
 export type Member = { id: string; name: string; active: boolean };
 
@@ -48,6 +49,27 @@ export function MemberSelect({ members, ...props }: Omit<ComponentProps<typeof O
 
 export function PaymentSelect(props: Omit<ComponentProps<typeof OptionSelect>, "options">) {
   return <OptionSelect defaultValue="UPI" {...props} options={labelOptions(PAYMENT_METHODS)} />;
+}
+
+/** Today and yesterday in one tap, or any earlier day from the calendar. */
+export function DayInput({ name, today, defaultValue = today, ...input }: { name: string; today: string; defaultValue?: string; id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }) {
+  const [day, setDay] = useState(defaultValue);
+  return (
+    <div className="flex gap-1.5">
+      {([["Today", today], ["Yesterday", addDays(today, -1)]] as const).map(([label, value]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={day === value}
+          onClick={() => setDay(value)}
+          className={cn("h-11 shrink-0 rounded-lg border px-3 text-[0.84rem] font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9", day === value ? "border-primary/40 bg-accent text-accent-foreground" : "bg-card text-secondary-foreground hover:bg-muted")}
+        >
+          {label}
+        </button>
+      ))}
+      <Input {...input} name={name} type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} className="min-w-0 flex-1" />
+    </div>
+  );
 }
 
 const MAX_EDGE = 2200;

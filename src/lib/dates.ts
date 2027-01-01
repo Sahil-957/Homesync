@@ -135,6 +135,12 @@ export function eachDay(from: string, to: string): string[] {
   return days;
 }
 
+/** "Today", "Yesterday" or "Sat, 12 Dec 2026", for records of the past. */
+export function dayLabel(iso: string, today: string): string {
+  if (iso === today) return "Today";
+  return iso === addDays(today, -1) ? "Yesterday" : `${weekdayName(iso)}, ${formatDate(iso)}`;
+}
+
 /** "today", "tomorrow", "in 5 days", "3 days ago" */
 export function relativeDay(iso: string, today: string): string {
   const days = diffDays(today, iso);

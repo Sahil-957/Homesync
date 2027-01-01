@@ -5,6 +5,7 @@ One place for two people sharing a home to run it together. It works in the brow
 - **House:** rent with monthly receipts, the electricity meter with an estimate of the next bill, the maid's attendance, cooking and jobs, milk and other deliveries, chores in turns, repairs, and the people to call.
 - **Money:** shared expenses, who owes whom, bills, budgets and reports.
 - **Kitchen:** tap what to buy, tick it off at the shop, and enter one total. Planned dishes suggest what they need. Exact stock, itemised bills and price history are there for whoever wants them.
+- **Just you:** your own spending, such as transport, eating out and trips. Only you can see it.
 - **Records:** private documents with every version kept.
 
 The dashboard shows how each part stands today, and lists what is left to set up.
@@ -208,6 +209,8 @@ tests                unit, database and browser tests
 ### Rules worth knowing
 
 - **Shared and personal.** Totals, budgets and reports count shared expenses only. A personal expense paid by the other person still changes who owes whom.
+- **My expenses are private.** They belong to one person and are never split, counted in household totals or shown in the activity log. Nobody else in the household can open them. They are stored in the same database, so whoever runs the site could still read them there, and in its backups. Deleting one removes it for good.
+- **Earlier groceries** can be added with their own date. They count in that month, and leave today's list and stock alone.
 - **One record, not two.** Purchases, bills, rent, salaries, deliveries and repairs each create their own expense. Edit them where they were recorded, and the expense follows.
 - **Settlements** change the balance. They are not spending.
 - **Money** is stored as exact decimals and calculated in whole paise. When a split does not divide evenly, the shares still add up to the total.

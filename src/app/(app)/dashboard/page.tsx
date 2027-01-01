@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Boxes, Check, ChevronRight, CircleCheck, ListChecks, ReceiptText, ShoppingBasket, UserPlus, type LucideIcon } from "lucide-react";
+import { ArrowRight, Boxes, Check, ChevronRight, CircleCheck, ListChecks, ReceiptText, ShoppingBasket, UserPlus, Wallet, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { categoryStyle, deliveryStyle, taskStyle } from "@/components/app/category-style";
 import { personHue, TINT, type Hue } from "@/components/app/hues";
@@ -11,13 +11,14 @@ import { ActionButton } from "@/components/forms/action-button";
 import { Button } from "@/components/ui/button";
 import { describeDay, formatDays } from "@/lib/attendance";
 import { ATTENDANCE, MEAL_TYPES } from "@/lib/constants";
-import { diffDays, formatDate, formatDateTime, formatDayMonth, formatMonth, relativeDay, weekdayName } from "@/lib/dates";
+import { diffDays, formatDate, formatDateTime, formatDayMonth, formatMonth, monthOf, relativeDay, todayISO, weekdayName } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { formatDelivered } from "@/lib/units";
 import { completeChore, setDeliveryDays, setSetupHidden } from "@/server/actions/house";
 import { requirePageCtx } from "@/server/context";
 import { getDashboard, type DashboardData } from "@/server/services/dashboard";
 import { getHouse, type House } from "@/server/services/house";
+import { ownSpend } from "@/server/services/own-expenses";
 import { AttendanceButtons } from "../maid/attendance-buttons";
 import { SettlementDialog } from "../settlements/settlement-dialog";
 
@@ -25,7 +26,7 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const ctx = await requirePageCtx();
-  const [d, house] = await Promise.all([getDashboard(ctx), getHouse(ctx)]);
+  const [d, house, own] = await Promise.all([getDashboard(ctx), getHouse(ctx), ownSpend(ctx, monthOf(todayISO()))]);
   const tiles = houseTiles(d, house);
   const money = d.spent > 0 || d.lastMonthToDate > 0 || d.transfers.length > 0 || d.budget.budget > 0;
 
@@ -68,6 +69,16 @@ export default async function DashboardPage() {
           </div>
         </Panel>
       )}
+
+      <Link href="/my-expenses" className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-card outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:px-5">
+        <IconTile icon={Wallet} hue="cyan" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">My expenses</span>
+          <span className="block text-[0.82rem] text-muted-foreground">{own ? `Your own spending in ${formatMonth(d.month)}. Only you see it.` : "Track your own spending, like transport and trips. Only you see it."}</span>
+        </span>
+        {own > 0 && <span className="font-semibold tabular-nums">{formatPaise(own)}</span>}
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Two separate columns on wide screens, so no card leaves a gap. On phones they join into one list. */}

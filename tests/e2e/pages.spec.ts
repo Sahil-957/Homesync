@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createHome, ownAddress } from "./helpers";
 
-const PAGES = ["dashboard", "expenses", "settlements", "budgets", "bills", "bills?view=recurring", "rent", "kitchen", "kitchen?open=add", "kitchen?open=bought", "inventory", "inventory?group=history", "purchases", "purchases/new", "prices", "shopping", "meals", "electricity", "deliveries", "chores", "contacts", "maid", "maid?day=tomorrow", "maintenance", "maintenance?view=appliances", "documents", "documents?view=removed", "reports", "reports?view=grocery", "reports?view=utility", "reports?view=household", "notifications", "notifications?view=activity", "settings"];
+const PAGES = ["dashboard", "expenses", "settlements", "budgets", "bills", "bills?view=recurring", "rent", "kitchen", "kitchen?open=add", "kitchen?open=bought", "kitchen?open=earlier", "kitchen?month=2026-01", "my-expenses", "my-expenses?open=mine", "my-expenses?month=2026-01", "my-expenses?trip=Goa", "inventory", "inventory?group=history", "purchases", "purchases/new", "prices", "shopping", "meals", "electricity", "deliveries", "chores", "contacts", "maid", "maid?day=tomorrow", "maintenance", "maintenance?view=appliances", "documents", "documents?view=removed", "reports", "reports?view=grocery", "reports?view=utility", "reports?view=household", "notifications", "notifications?view=activity", "settings"];
 
 test.describe.configure({ mode: "parallel" });
 

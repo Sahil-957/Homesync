@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { addDays } from "@/lib/dates";
+import { addDays, monthOf, monthStart } from "@/lib/dates";
 import { db } from "@/server/db";
 import * as expenses from "@/server/services/expenses";
 import { getHouse } from "@/server/services/house";
 import * as kitchen from "@/server/services/kitchen";
 import { planDay, dayPlanSchema } from "@/server/services/meals";
+import { createPurchase } from "@/server/services/purchases";
 import { getBalances } from "@/server/services/settlements";
 import * as shopping from "@/server/services/shopping";
-import { createWorld, equal, item, ledgerMatches, outcomes, stockOf, today, type World } from "./fixtures";
+import { createWorld, equal, item, ledgerMatches, outcomes, purchase, stockOf, thisMonth, today, type World } from "./fixtures";
 
 let w: World;
 beforeEach(async () => {
@@ -91,7 +92,7 @@ describe("buying", () => {
     expect((await getBalances(w.a)).transfers).toMatchObject([{ fromId: w.b.memberId, toId: w.a.memberId, amount: 21000 }]);
 
     const seen = await kitchen.getKitchen(w.b);
-    expect(seen).toMatchObject({ spent: 42000, recent: [{ amount: 42000, by: "Asha", canUndo: true }] });
+    expect(seen).toMatchObject({ spent: 42000, bought: [{ amount: 42000, by: "Asha", canUndo: true, fromList: true }] });
     expect(seen.own.sort()).toEqual(["Chocolate", "Curry leaves"]);
     expect(await getHouse(w.a)).toMatchObject({ kitchen: { toBuy: ["Chicken"], spent: 42000 }, setup: { kitchen: true } });
   });
@@ -124,6 +125,7 @@ describe("buying", () => {
     const ids = await idsOf("Milk");
     await expect(buy("10", [])).rejects.toMatchObject({ code: "NOTHING_CHOSEN" });
     await expect(buy("10", ids, { date: addDays(today, 1) })).rejects.toMatchObject({ code: "FUTURE_DATE" });
+    await expect(buy("10", ids, { date: "0026-12-20" })).rejects.toMatchObject({ code: "OLD_DATE", field: "date" });
     await drop(["Milk"], w.b);
     await expect(buy("10", ids)).rejects.toMatchObject({ code: "LIST_CHANGED" });
     expect(await expenseCount()).toBe(0);
@@ -146,13 +148,44 @@ describe("buying", () => {
     expect(await db.shoppingList.count({ where: { householdId: w.a.householdId } })).toBe(1);
   });
 
+  it("adds an earlier purchase to its own month, without touching the list or the stock", async () => {
+    const onions = await item(w, "Onion", "KG", { openingStock: "1" }, "VEGETABLES");
+    await need("milk, onion 3 kg");
+    const date = addDays(monthStart(thisMonth), -40);
+    // The list is ignored even if something from it is sent along.
+    const { id } = await buy("250", await idsOf("Milk"), { extra: "milk 2, onion, sugar", date, earlier: "true" });
+    expect((await kitchen.listNeeds(w.a)).map((n) => [n.name, n.quantity])).toEqual([["Milk", 1000], ["Onion", 3000]]);
+    expect(await stockOf(onions)).toBe(1);
+    expect(await kitchen.getKitchen(w.a)).toMatchObject({ spent: 0, bought: [] });
+    const then = await kitchen.getKitchen(w.b, today, monthOf(date));
+    expect(then).toMatchObject({ spent: 25000, bought: [{ id, title: "Milk, Onion and Sugar", date, amount: 25000, canUndo: true, fromList: false }] });
+    expect(then.needs).toHaveLength(2);
+    expect((await getBalances(w.a)).transfers).toMatchObject([{ fromId: w.b.memberId, amount: 12500 }]);
+
+    await expect(buy("10", await idsOf("Milk"), { earlier: "true" })).rejects.toMatchObject({ code: "NOTHING_CHOSEN" });
+    await kitchen.undoBuy(w.a, id);
+    expect(await names()).toEqual(["Milk", "Onion"]);
+    expect((await kitchen.getKitchen(w.a, today, monthOf(date))).bought).toEqual([]);
+    expect(await expenseCount()).toBe(0);
+  });
+
+  it("only undoes its own kind of expense", async () => {
+    const rent = await expenses.createExpense(w.a, expenses.expenseSchema.parse({ title: "Sofa", amount: "65", categoryId: await w.category("OTHER"), date: today, paidById: w.a.memberId, paymentMethod: "CASH", split: equal(w.a.memberId) }));
+    await expect(kitchen.undoBuy(w.a, rent.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const flour = await item(w, "Flour");
+    await createPurchase(w.a, purchase(w, [{ itemId: flour, quantity: "1", unit: "KG", totalPrice: "80" }]));
+    const [itemised] = (await kitchen.getKitchen(w.a)).bought;
+    expect(itemised).toMatchObject({ canUndo: false });
+    await expect(kitchen.undoBuy(w.a, itemised.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   it("leaves the expense open to correction like any other", async () => {
     const { id } = await buy("100", [], { extra: "milk" });
     const input = expenses.expenseSchema.parse({ title: "Milk", amount: "65", categoryId: await w.category("GROCERIES"), date: today, paidById: w.b.memberId, paymentMethod: "CASH", split: equal(w.a.memberId, w.b.memberId) });
     await expenses.updateExpense(w.a, id, input);
-    expect((await kitchen.getKitchen(w.a)).recent[0]).toMatchObject({ amount: 6500, by: "Bala" });
+    expect((await kitchen.getKitchen(w.a)).bought[0]).toMatchObject({ amount: 6500, by: "Bala" });
     await expenses.setExpenseVoided(w.a, id, true);
-    expect(await kitchen.getKitchen(w.a)).toMatchObject({ recent: [], spent: 0 });
+    expect(await kitchen.getKitchen(w.a)).toMatchObject({ bought: [], spent: 0 });
   });
 
   it("keeps tracked stock right, in its own unit, both ways", async () => {

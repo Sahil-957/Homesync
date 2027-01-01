@@ -4,12 +4,12 @@ import { addDays, monthEnd, monthOf, monthStart, todayISO, toDbDate, toISO } fro
 import { formatNeed, ingredientsFor, knownFood, namesInShort, parseNeeds, raise, readsAsItself, sameFood, type Need } from "@/lib/kitchen";
 import { formatPaise, toPaise } from "@/lib/money";
 import { canConvert, convertMilli, fromMilli, toMilli, type UnitCode } from "@/lib/units";
-import { zAmount, zDate, zId, zIdempotencyKey, zJson, zOptText, zQty, zText } from "@/lib/validation";
+import { zAmount, zBool, zDate, zId, zIdempotencyKey, zJson, zOptText, zQty, zText } from "@/lib/validation";
 import { audit } from "@/server/audit";
 import type { Ctx } from "@/server/context";
 import { db, transaction, type Tx } from "@/server/db";
 import { DomainError, notFound } from "@/server/errors";
-import { systemCategoryId } from "@/server/guards";
+import { assertPastDay, systemCategoryId } from "@/server/guards";
 import { idempotent, insertExpense, voidLinkedExpense, zPaymentMethod, zSplit } from "@/server/services/expenses";
 import { lockHousehold } from "@/server/services/households";
 import { postMovements } from "@/server/services/ledger";
@@ -80,6 +80,8 @@ export const buySchema = z.object({
   itemIds: zJson(z.array(zId).max(200)).optional(),
   /** Anything else that was bought, typed in. */
   extra: zOptText(400),
+  /** Shopping from before, added for the record. The list and the stock stay as they are. */
+  earlier: zBool,
   amount: zAmount,
   date: zDate,
   paidById: zId,
@@ -111,15 +113,15 @@ export async function recordBuy(ctx: Ctx, input: z.output<typeof buySchema>, tod
     async () => (idempotencyKey ? db.expense.findFirst({ where: { householdId: ctx.householdId, idempotencyKey }, select: { id: true } }) : null),
     () =>
       transaction(async (tx) => {
-        if (input.date > today) throw new DomainError("FUTURE_DATE", "Choose today or an earlier day.", "date");
+        assertPastDay(input.date, today);
         await lockHousehold(tx, ctx);
-        const ids = new Set(input.itemIds ?? []);
+        const ids = new Set(input.earlier ? [] : input.itemIds);
         const owned = await tx.shoppingListItem.findMany({ where: { id: { in: [...ids] }, list: { householdId: ctx.householdId } }, select: { listId: true } });
         if (owned.length !== ids.size) throw new DomainError("LIST_CHANGED", "The list has changed since you opened it. Close this and try again.");
 
         const extras = parseNeeds(input.extra ?? "");
         if (ids.size + extras.length === 0) throw new DomainError("NOTHING_CHOSEN", "Choose or type what you bought.", "extra");
-        if (extras.length) {
+        if (extras.length && !input.earlier) {
           const listId = owned[0]?.listId ?? (await activeListId(tx, ctx));
           await putOnList(tx, ctx, listId, extras);
           const open = await tx.shoppingListItem.findMany({ where: { listId, ...OPEN }, select: { id: true, name: true } });
@@ -127,7 +129,8 @@ export async function recordBuy(ctx: Ctx, input: z.output<typeof buySchema>, tod
         }
 
         const items = await tx.shoppingListItem.findMany({ where: { id: { in: [...ids] } }, include: withStock, orderBy: { createdAt: "asc" } });
-        const title = namesInShort(items.map((i) => i.name));
+        const bought = input.earlier ? extras : items.map((i) => ({ name: i.name, quantity: toMilli(i.quantity), unit: i.unit as UnitCode }));
+        const title = namesInShort(bought.map((i) => i.name));
         const expenseId = await insertExpense(tx, ctx, {
           title,
           amount: input.amount,
@@ -135,7 +138,7 @@ export async function recordBuy(ctx: Ctx, input: z.output<typeof buySchema>, tod
           date: input.date,
           paidById: input.paidById,
           paymentMethod: input.paymentMethod,
-          description: items.map((i) => `${i.name} ${formatNeed(toMilli(i.quantity), i.unit as UnitCode)}`).join(", ").slice(0, 1000),
+          description: bought.map((i) => `${i.name} ${formatNeed(i.quantity, i.unit)}`).join(", ").slice(0, 1000),
           split: input.split,
           // Nothing else depends on it, so it can be corrected like any expense.
           source: "MANUAL",
@@ -151,17 +154,19 @@ export async function recordBuy(ctx: Ctx, input: z.output<typeof buySchema>, tod
   );
 }
 
-/** Removes the expense and puts everything back on the list. */
+/** Removes the expense, and puts what came from the list back on it. */
 export async function undoBuy(ctx: Ctx, expenseId: string): Promise<void> {
   await transaction(async (tx) => {
     await lockHousehold(tx, ctx);
     const expense = await tx.expense.findFirst({
-      where: { id: expenseId, householdId: ctx.householdId, voidedAt: null, shoppingItems: { some: {} } },
+      where: { id: expenseId, householdId: ctx.householdId, voidedAt: null, source: "MANUAL", OR: [{ shoppingItems: { some: {} } }, { category: { systemKey: "GROCERIES" } }] },
       include: { shoppingItems: { include: withStock, orderBy: { createdAt: "asc" } } },
     });
     if (!expense) throw notFound("That purchase");
     const items = expense.shoppingItems;
     await voidLinkedExpense(tx, ctx, expenseId, "Kitchen purchase undone");
+    await audit(tx, ctx, { action: "kitchen.undone", entityType: "Expense", entityId: expenseId, summary: `Undid buying ${expense.title} (${formatPaise(toPaise(expense.amount))})` });
+    if (items.length === 0) return;
     await postMovements(tx, ctx, stockChanges(items, -1), { allowNegative: true });
 
     // With nothing new started since, the same list simply opens again.
@@ -173,7 +178,6 @@ export async function undoBuy(ctx: Ctx, expenseId: string): Promise<void> {
       else await tx.shoppingListItem.update({ where: { id: item.id }, data: { listId, expenseId: null, checked: false } });
     }
     await tx.shoppingList.deleteMany({ where: { id: { in: items.map((i) => i.listId) }, status: "COMPLETED", items: { none: {} } } });
-    await audit(tx, ctx, { action: "kitchen.undone", entityType: "Expense", entityId: expenseId, summary: `Undid buying ${expense.title} (${formatPaise(toPaise(expense.amount))})` });
   });
 }
 
@@ -188,24 +192,28 @@ export async function listNeeds(ctx: Ctx) {
 }
 export type NeedDTO = Awaited<ReturnType<typeof listNeeds>>[number];
 
-const groceries = (ctx: Ctx) => ({ householdId: ctx.householdId, voidedAt: null, category: { systemKey: "GROCERIES" } });
+const groceries = (ctx: Ctx, month: string) => ({
+  householdId: ctx.householdId,
+  voidedAt: null,
+  category: { systemKey: "GROCERIES" },
+  expenseDate: { gte: toDbDate(monthStart(month)), lte: toDbDate(monthEnd(month)) },
+});
 
-/** Everything spent on groceries this month, however it was recorded. */
-export async function grocerySpend(ctx: Ctx, today = todayISO()): Promise<number> {
-  const month = monthOf(today);
-  const sum = await db.expense.aggregate({ where: { ...groceries(ctx), expenseDate: { gte: toDbDate(monthStart(month)), lte: toDbDate(monthEnd(month)) } }, _sum: { amount: true } });
-  return toPaise(sum._sum.amount);
+/** Everything spent on groceries in a month, however it was recorded. */
+export async function grocerySpend(ctx: Ctx, month: string): Promise<number> {
+  return toPaise((await db.expense.aggregate({ where: groceries(ctx, month), _sum: { amount: true } }))._sum.amount);
 }
 
-export async function getKitchen(ctx: Ctx, today = todayISO()) {
-  const [needs, spent, recent, meals, history] = await Promise.all([
+/** The list as it is now, with what was bought in the chosen month. */
+export async function getKitchen(ctx: Ctx, today = todayISO(), month = monthOf(today)) {
+  const [needs, spent, bought, meals, history] = await Promise.all([
     listNeeds(ctx),
-    grocerySpend(ctx, today),
+    grocerySpend(ctx, month),
     db.expense.findMany({
-      where: groceries(ctx),
+      where: groceries(ctx, month),
       include: { paidBy: { select: { displayName: true } }, purchase: { select: { id: true } }, _count: { select: { shoppingItems: true } } },
       orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }],
-      take: 6,
+      take: 200,
     }),
     listMeals(ctx, today, addDays(today, 1)),
     db.shoppingListItem.findMany({
@@ -221,14 +229,15 @@ export async function getKitchen(ctx: Ctx, today = todayISO()) {
   return {
     needs,
     spent,
-    recent: recent.map((e) => ({
+    bought: bought.map((e) => ({
       id: e.id,
       title: e.title,
       amount: toPaise(e.amount),
       date: toISO(e.expenseDate),
       by: e.paidBy.displayName,
       purchaseId: e.purchase?.id ?? null,
-      canUndo: e._count.shoppingItems > 0,
+      canUndo: e.source === "MANUAL",
+      fromList: e._count.shoppingItems > 0,
     })),
     cooking: { dishes, foods: ingredientsFor(dishes) },
     /** Things this household buys that are not on the built-in list, most often first. */

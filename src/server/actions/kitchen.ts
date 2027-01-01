@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { monthOf } from "@/lib/dates";
 import { zBool, zDate, zId, zOptId } from "@/lib/validation";
 import { defineAction } from "@/server/action";
 import { attachFiles } from "@/server/services/documents";
@@ -15,7 +16,10 @@ const byId = z.object({ id: zId });
 // The simple kitchen list
 export const changeNeeds = defineAction(kitchen.needsSchema, kitchen.changeNeeds);
 export const setNeedQuantity = defineAction(kitchen.needQuantitySchema, kitchen.setNeedQuantity);
-export const recordBuy = defineAction(kitchen.buySchema, (ctx, input) => kitchen.recordBuy(ctx, input));
+export const recordBuy = defineAction(kitchen.buySchema, async (ctx, input) => {
+  await kitchen.recordBuy(ctx, input);
+  return { month: monthOf(input.date) };
+});
 export const undoBuy = defineAction(byId, (ctx, { id }) => kitchen.undoBuy(ctx, id));
 
 // Inventory

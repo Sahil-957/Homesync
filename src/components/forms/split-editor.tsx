@@ -95,7 +95,7 @@ export function SplitEditor({ members, me, total, defaults }: { members: Member[
         <div className="space-y-1.5">
           <MemberSelect members={people} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Whose expense is this?" />
           <p className="text-[0.78rem] text-muted-foreground">
-            Belongs to one person. It stays out of household totals, and is owed back if someone else paid.
+            Belongs to one person. It stays out of household totals, and is owed back if someone else paid. Everyone here can see it, so keep private spending in My expenses.
           </p>
         </div>
       ) : (

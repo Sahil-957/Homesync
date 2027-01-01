@@ -133,6 +133,76 @@ test.describe.serial("two members run the house together", () => {
     await expect(a.getByText("Milk, Eggs, Onion and Bread")).toHaveCount(0);
   });
 
+  test("an earlier purchase is added with its date and found in its month", async () => {
+    const date = daysAgo(45);
+    await a.goto("/kitchen");
+    await a.getByRole("button", { name: "Add an earlier purchase" }).click();
+    const form = dialog(a);
+    await expect(form.getByRole("button", { name: "Yesterday" })).toHaveAttribute("aria-pressed", "true");
+    await form.getByLabel("What did you buy?").fill("fish, lemon 4");
+    await form.getByLabel("Total paid").fill("610");
+    await form.getByLabel("Bought on").fill(date);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(a.getByRole("dialog")).toHaveCount(0);
+    // It opens the month it was bought in, and the list is as it was.
+    await expect(a).toHaveURL(new RegExp(`/kitchen\\?month=${date.slice(0, 7)}$`));
+    await expect(a.getByText("Fish and Lemon")).toBeVisible();
+    await expect(a.getByText("₹610 on groceries")).toBeVisible();
+    await expect(a.getByText("5 things left")).toBeVisible();
+    await a.goto("/kitchen");
+    await expect(a.getByText("Fish and Lemon")).toHaveCount(0);
+    await b.goto(`/kitchen?month=${date.slice(0, 7)}`);
+    await b.getByRole("button", { name: "Undo Fish and Lemon" }).click();
+    await expect(b.getByText("Your list does not change.")).toBeVisible();
+    await b.getByRole("button", { name: "Undo purchase" }).click();
+    await expect(b.getByText(/^No groceries in /)).toBeVisible();
+  });
+
+  test("own expenses stay private, by day and by trip", async () => {
+    const add = async (fields: { amount: string; kind: string; note?: string; trip?: string; date?: string }) => {
+      await a.goto("/my-expenses?open=mine");
+      const form = dialog(a);
+      await form.getByLabel("Amount").fill(fields.amount);
+      await form.getByRole("radio", { name: fields.kind, exact: true }).click();
+      if (fields.note) await form.getByLabel(/^Note/).fill(fields.note);
+      if (fields.trip) await form.getByLabel(/^Part of a trip/).fill(fields.trip);
+      if (fields.date) await form.getByLabel("Date", { exact: true }).fill(fields.date);
+      await form.getByRole("button", { name: "Save" }).click();
+      await expect(a.getByRole("dialog")).toHaveCount(0);
+    };
+    await a.goto("/my-expenses?open=mine");
+    await dialog(a).getByLabel("Amount").fill("20");
+    await dialog(a).getByRole("button", { name: "Save" }).click();
+    await expect(dialog(a).getByText("Choose an option.").first()).toBeVisible();
+
+    await add({ amount: "85", kind: "Transport", note: "Auto to the office" });
+    await expect(a.getByRole("button", { name: /Auto to the office/ })).toContainText("₹85");
+    const earlier = daysAgo(45);
+    await add({ amount: "4800", kind: "Travel and stay", note: "Flight", trip: "Goa", date: earlier });
+    await expect(a).toHaveURL(new RegExp(`/my-expenses\\?month=${earlier.slice(0, 7)}$`));
+    await expect(a.getByRole("button", { name: /Flight/ })).toContainText("₹4,800");
+    await add({ amount: "1200", kind: "Eating out", trip: "goa", date: daysAgo(44) });
+    await a.goto("/my-expenses");
+    await a.getByRole("link", { name: /^Goa.*₹6,000/ }).click();
+    await expect(a.getByRole("heading", { name: "₹6,000 in all" })).toBeVisible();
+    await a.getByRole("button", { name: /Eating out.*₹1,200/ }).click();
+    await dialog(a).getByLabel("Amount").fill("1000");
+    await dialog(a).getByRole("button", { name: "Save" }).click();
+    await expect(a.getByRole("heading", { name: "₹5,800 in all" })).toBeVisible();
+    await a.getByRole("button", { name: /Flight/ }).click();
+    await dialog(a).getByRole("button", { name: "Delete" }).click();
+    await a.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await expect(a.getByRole("heading", { name: "₹1,000 in all" })).toBeVisible();
+
+    await a.goto("/dashboard");
+    await expect(a.getByRole("main").getByRole("link", { name: /^My expenses.*₹85/ })).toBeVisible();
+    for (const path of ["/my-expenses", "/my-expenses?trip=Goa", "/expenses", "/dashboard", "/notifications?view=activity"]) {
+      await b.goto(path);
+      await expect(b.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(b.getByText(/Auto to the office|₹85\b|₹1,000/)).toHaveCount(0);
+    }
+  });
+
   test("milk is counted by the day and paid as one shared expense", async () => {
     await a.goto("/deliveries");
     await a.getByRole("button", { name: "Milk", exact: true }).click();

@@ -31,7 +31,7 @@ export async function getHouse(ctx: Ctx, today = todayISO()) {
     db.householdStaff.count({ where: { householdId } }),
     countDeliveries(ctx),
     listNeeds(ctx),
-    grocerySpend(ctx, today),
+    grocerySpend(ctx, month),
     db.shoppingListItem.count({ where: { list: { householdId } } }),
   ]);
   const setup = {

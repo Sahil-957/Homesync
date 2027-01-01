@@ -16,6 +16,7 @@ import {
   ShoppingBasket,
   ShoppingCart,
   UserRoundCheck,
+  Wallet,
   Wrench,
   KeyRound,
   Tags,
@@ -53,6 +54,10 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
     ],
   },
   {
+    label: "Just you",
+    items: [{ href: "/my-expenses", label: "My expenses", icon: Wallet, hue: "cyan" }],
+  },
+  {
     label: "Records",
     items: [
       { href: "/documents", label: "Documents", icon: FileText, hue: "blue" },
@@ -71,7 +76,8 @@ export const TOOLS: NavItem[] = [
 
 /** `short` fits under an icon on the dashboard, which shows the first eight. */
 export const QUICK_ACTIONS: (NavItem & { short: string })[] = [
-  { href: "/expenses?open=expense", label: "Add expense", short: "Add expense", icon: Receipt, hue: "blue" },
+  { href: "/expenses?open=expense", label: "Add house expense", short: "House expense", icon: Receipt, hue: "blue" },
+  { href: "/my-expenses?open=mine", label: "Add my own expense", short: "My expense", icon: Wallet, hue: "cyan" },
   { href: "/maid", label: "Mark attendance", short: "Mark attendance", icon: UserRoundCheck, hue: "pink" },
   { href: "/electricity?open=reading", label: "Note electricity meter", short: "Note meter", icon: Zap, hue: "orange" },
   { href: "/meals", label: "Plan meals", short: "Plan meals", icon: CalendarDays, hue: "violet" },

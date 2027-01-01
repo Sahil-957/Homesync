@@ -14,6 +14,7 @@ import * as inventory from "@/server/services/inventory";
 import * as kitchen from "@/server/services/kitchen";
 import * as maintenance from "@/server/services/maintenance";
 import * as meals from "@/server/services/meals";
+import * as ownExpenses from "@/server/services/own-expenses";
 import * as purchases from "@/server/services/purchases";
 import * as rent from "@/server/services/rent";
 import { exportRows, EXPORTS, type ExportName } from "@/server/services/reports";
@@ -28,6 +29,7 @@ let other: World;
 const ids: Record<string, string> = {};
 const milk = { kind: "MILK", name: "Milk", unitName: "litre", quantity: "1", unitPrice: "60", startDate: today, vendorName: "Ganesh Dairy", vendorPhone: "9800000001" };
 const plumber = { name: "Ravi", role: "Plumber", phone: "9800000002" };
+const cab = { amount: "300", kind: "TRANSPORT", date: today, note: "Cab", trip: "Goa" };
 
 beforeAll(async () => {
   [mine, other] = await Promise.all([createWorld(), createWorld()]);
@@ -60,6 +62,7 @@ beforeAll(async () => {
   await staff.setDutyDone(mine.a, { dutyId: ids.duty, date: today, visit: "MORNING", done: true });
   ids.rentBill = (await db.billPayment.findFirstOrThrow({ where: { householdId: mine.a.householdId, type: "RENT" } })).id;
   await bills.payBill(mine.a, ids.rentBill, bills.payBillSchema.parse({ amount: "1", paidDate: today, paidById: mine.a.memberId, paymentMethod: "UPI", split }));
+  ids.own = (await ownExpenses.saveOwnExpense(mine.a, undefined, ownExpenses.ownExpenseSchema.parse(cab))).id;
   ids.version = (await db.documentVersion.findFirstOrThrow({ where: { documentId: ids.document } })).id;
 });
 
@@ -82,7 +85,7 @@ describe("household isolation", () => {
     expect(await staff.listStaff(x)).toEqual([]);
     expect(await meals.getMeal(x, ids.meal)).toBeNull();
     expect(await shopping.getShoppingList(x, ids.list)).toBeNull();
-    expect(await kitchen.getKitchen(x)).toEqual({ needs: [], spent: 0, recent: [], cooking: { dishes: [], foods: [] }, own: [] });
+    expect(await kitchen.getKitchen(x)).toEqual({ needs: [], spent: 0, bought: [], cooking: { dishes: [], foods: [] }, own: [] });
     expect(await maintenance.listTasks(x)).toEqual([]);
     expect(await maintenance.listAssets(x)).toEqual([]);
     expect(await documents.listDocuments(x)).toEqual([]);
@@ -133,6 +136,8 @@ describe("household isolation", () => {
       "add to list": () => shopping.addListItem(x, { listId: ids.list, name: "x", quantity: 1000, unit: "PCS", inventoryItemId: undefined }),
       "archive list": () => shopping.setListStatus(x, ids.list, "ARCHIVED"),
       "change amount to buy": () => kitchen.setNeedQuantity(x, { id: ids.need, quantity: 9000 }),
+      "edit own expense": () => ownExpenses.saveOwnExpense(x, ids.own, ownExpenses.ownExpenseSchema.parse(cab)),
+      "delete own expense": () => ownExpenses.deleteOwnExpense(x, ids.own),
       "undo kitchen purchase": () => kitchen.undoBuy(x, ids.buy),
       "complete task": () => maintenance.setTaskStatus(x, ids.task, "COMPLETED"),
       "add cost": () => maintenance.addTaskCost(x, maintenance.taskCostSchema.parse({ ...pay, taskId: ids.task })),
@@ -164,6 +169,18 @@ describe("household isolation", () => {
     for (const [name, attempt] of Object.entries(attempts)) {
       await expect(attempt(), name).rejects.toMatchObject(NOT_FOUND);
     }
+  });
+
+  it("keeps a person’s own expenses from everyone else, the same household included", async () => {
+    for (const x of [mine.b, other.a]) {
+      expect(await ownExpenses.getOwnMonth(x, today.slice(0, 7))).toMatchObject({ expenses: [], total: 0, kinds: [] });
+      expect(await ownExpenses.ownSpend(x, today.slice(0, 7))).toBe(0);
+      expect(await ownExpenses.listTrips(x)).toEqual([]);
+      expect((await ownExpenses.getTrip(x, "Goa")).expenses).toEqual([]);
+      await expect(ownExpenses.saveOwnExpense(x, ids.own, ownExpenses.ownExpenseSchema.parse({ ...cab, amount: "1" }))).rejects.toMatchObject(NOT_FOUND);
+      await expect(ownExpenses.deleteOwnExpense(x, ids.own)).rejects.toMatchObject(NOT_FOUND);
+    }
+    expect(await ownExpenses.getOwnMonth(mine.a, today.slice(0, 7))).toMatchObject({ expenses: [{ id: ids.own, amount: 30000, note: "Cab" }], total: 30000 });
   });
 
   it("keeps another household’s kitchen list out of reach", async () => {

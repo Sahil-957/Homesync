@@ -40,7 +40,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
 
   return (
     <>
-      <PageHeader title="Expenses" description="Everything the household has spent, including groceries, bills and salary recorded elsewhere.">
+      <PageHeader title="Expenses" description={<>Everything the household has spent, including groceries, bills and salary recorded elsewhere. Your own spending goes in <Link href="/my-expenses" className="font-medium text-primary hover:underline">My expenses</Link>.</>}>
         <ExpenseDialog {...options} param="expense" trigger={<Button><Plus /> Add expense</Button>} />
       </PageHeader>
 

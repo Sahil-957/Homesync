@@ -81,10 +81,11 @@ type Props = {
   members: Member[];
   me: string;
   today: string;
+  month: string;
   children: ReactNode;
 };
 
-export function KitchenBoard({ needs: saved, cooking, own, members, me, today, children }: Props) {
+export function KitchenBoard({ needs: saved, cooking, own, members, me, today, month, children }: Props) {
   const [needs, change] = useOptimistic(saved, apply);
   const [saving, startTransition] = useTransition();
   const tap = useTaps();
@@ -148,7 +149,7 @@ export function KitchenBoard({ needs: saved, cooking, own, members, me, today, c
               )}
             </FormDialog>
             <FormDialog title="What did you buy?" description="One total for everything is enough. It is saved as one expense." param="bought" trigger={<Button variant={needs.length ? "default" : "outline"} className="flex-1"><Check /> Bought</Button>}>
-              {(close) => <BuyForm needs={needs.filter((n) => !isNew(n.id))} members={members} me={me} today={today} close={close} />}
+              {(close) => <BuyForm needs={needs.filter((n) => !isNew(n.id))} members={members} me={me} today={today} month={month} close={close} />}
             </FormDialog>
           </div>
         </Panel>

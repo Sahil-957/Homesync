@@ -114,6 +114,20 @@ export const EXPENSE_SOURCES = {
   DELIVERY: "Delivery payment",
 } as const;
 
+/** What a person's own money went on. */
+export const OWN_KINDS = {
+  TRANSPORT: "Transport",
+  TRIP: "Travel and stay",
+  FOOD: "Eating out",
+  SHOPPING: "Shopping",
+  HEALTH: "Health",
+  PHONE: "Phone and apps",
+  FUN: "Fun",
+  LEARNING: "Learning",
+  GIFTS: "Gifts",
+  OTHER: "Other",
+} as const;
+
 export const DELIVERY_KINDS = {
   MILK: "Milk",
   WATER: "Water cans",

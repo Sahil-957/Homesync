@@ -1,12 +1,12 @@
 import {
-  Apple, Bath, Bean, Bug, Car, Carrot, Coffee, Cookie, CupSoda, Droplets, Drumstick, FlameKindling, Flame, Hammer, KeyRound, Milk, Newspaper, Package, Paintbrush, ReceiptText,
-  Shirt, ShoppingBasket, Soup, SprayCan, Tag, Truck, Tv, UserRoundCheck, UtensilsCrossed, WashingMachine, Wheat, Wifi, Wrench, Zap, type LucideIcon,
+  Apple, Bath, Bean, Bug, Car, Carrot, Clapperboard, Coffee, Cookie, CupSoda, Droplets, Drumstick, FlameKindling, Flame, Gift, GraduationCap, Hammer, HeartPulse, KeyRound, Milk, Newspaper, Package, Paintbrush, Plane, ReceiptText,
+  Shirt, ShoppingBag, ShoppingBasket, Smartphone, Soup, SprayCan, Tag, Truck, Tv, UserRoundCheck, UtensilsCrossed, WashingMachine, Wheat, Wifi, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Hue } from "./hues";
 
 type Style = { icon: LucideIcon; hue: Hue };
 
-/** Built-in expense and inventory categories, bill types, repair types and meals. Each looks the same on every page. */
+/** Built-in expense and inventory categories, a person's own spending, bill types, repair types and meals. Each looks the same on every page. */
 const STYLES: Record<string, Style> = {
   RENT: { icon: KeyRound, hue: "violet" },
   GROCERIES: { icon: ShoppingBasket, hue: "green" },
@@ -21,6 +21,16 @@ const STYLES: Record<string, Style> = {
   MAINTENANCE: { icon: Wrench, hue: "orange" },
   TRANSPORTATION: { icon: Car, hue: "violet" },
   OTHER: { icon: ReceiptText, hue: "slate" },
+
+  TRANSPORT: { icon: Car, hue: "violet" },
+  TRIP: { icon: Plane, hue: "blue" },
+  FOOD: { icon: UtensilsCrossed, hue: "orange" },
+  SHOPPING: { icon: ShoppingBag, hue: "pink" },
+  HEALTH: { icon: HeartPulse, hue: "green" },
+  PHONE: { icon: Smartphone, hue: "cyan" },
+  FUN: { icon: Clapperboard, hue: "violet" },
+  LEARNING: { icon: GraduationCap, hue: "blue" },
+  GIFTS: { icon: Gift, hue: "pink" },
 
   GRAINS: { icon: Wheat, hue: "orange" },
   PULSES: { icon: Bean, hue: "pink" },
